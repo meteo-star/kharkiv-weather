@@ -134,6 +134,16 @@ const r = await env.METEO.now(49.8913, 36.021);
 - Each computation keeps the point's cell in `acc:registry` (through `registerAccuracyLocation`, at most every 12 hours), so the daily accuracy cron keeps the cell's Smart weights fresh even if nobody opens the point on the site.
 - Test: `TZ=UTC node scripts/test-weather-now.mjs [path-to-acc-cell.json]`.
 
+## Public widget feed `GET /api/widget` (v1.66.0)
+
+A compact Smart forecast for the Claude iPhone widget, public and read-only: `GET /api/widget?lat=49.89&lon=36.12`.
+
+- `now`: the current hour (`time`, `t`, `feels`, `code`, `p` %, `mm`). `hours`: 24 entries from the current hour. `days`: 5 entries (`date`, `tMin`, `tMax`, `code`, `p`, `mm`, `sunrise`, `sunset`).
+- Same Smart path as the bot's summary and `WeatherNow`; `now.t` equals `WeatherNow.now().t` for the same point.
+- Display rules follow the site: the first day counts only the hours from now on, a day's `p` is the max of its hourly probabilities, a wet `code` without millimetres is shown as 3 (cloudy).
+- Shares the cache, the 10 s budget and the registry keep-alive with `WeatherNow`. Errors: `400 { error: "invalid_coords" }`, `502 { error: "upstream" }`.
+- Test: `TZ=UTC node scripts/test-widget-api.mjs [path-to-acc-cell.json]`.
+
 ## Структура подписки в KV
 
 Ключ: `sub:<chat_id>` (например `sub:151252296`)

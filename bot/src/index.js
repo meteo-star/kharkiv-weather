@@ -1048,6 +1048,16 @@ async function handleApi(url, request, env, ctx) {
   // проверяем не только центральную ячейку, но и 8 соседних (радиус 10км).
   // Возвращаем ячейку с максимальным числом замеров (центр имеет небольшой
   // бонус — если данные есть и тут, и у соседа, центр в приоритете).
+  // GET /api/widget?lat=&lon= (v1.66.0): compact Smart forecast for the Claude
+  // iPhone widget. Public and read-only, cached per point (see weatherWidget).
+  if (path === '/api/widget' && request.method === 'GET') {
+    const lat = parseFloat(url.searchParams.get('lat'));
+    const lon = parseFloat(url.searchParams.get('lon'));
+    const data = await weatherWidget(env, ctx, lat, lon);
+    const status = data.ok ? 200 : (data.error === 'invalid_coords' ? 400 : 502);
+    return withCors(jsonResp(data, status), origin);
+  }
+
   if (path === '/api/accuracy' && request.method === 'GET') {
     const lat = parseFloat(url.searchParams.get('lat'));
     const lon = parseFloat(url.searchParams.get('lon'));
@@ -3254,11 +3264,14 @@ async function weatherNowCompute(env, ctx, lat, lon) {
   };
 }
 
-async function weatherNow(env, ctx, lat, lon) {
+// Shared by WeatherNow and /api/widget: validates the point, serves the
+// in-memory cache per point (lat/lon rounded to 2 decimals), bounds the
+// computation by WEATHER_NOW_TIMEOUT_MS and never throws.
+async function weatherCachedRun(cache, label, env, ctx, lat, lon, compute) {
   try {
     if (!weatherNowValidCoords(lat, lon)) return { ok: false, error: 'invalid_coords' };
     const key = `${lat.toFixed(2)}_${lon.toFixed(2)}`;
-    const hit = _weatherNowCache.get(key);
+    const hit = cache.get(key);
     if (hit && Date.now() - hit.ts < hit.ttl) return hit.value;
 
     let timer = null;
@@ -3268,8 +3281,8 @@ async function weatherNow(env, ctx, lat, lon) {
     let value;
     try {
       value = await Promise.race([
-        weatherNowCompute(env, ctx, lat, lon).catch(e => {
-          console.error('weatherNow compute:', e);
+        compute(env, ctx, lat, lon).catch(e => {
+          console.error(`${label} compute:`, e);
           return { ok: false, error: 'upstream' };
         }),
         timeout
@@ -3277,16 +3290,139 @@ async function weatherNow(env, ctx, lat, lon) {
     } finally {
       clearTimeout(timer);
     }
-    _weatherNowCache.set(key, {
+    cache.set(key, {
       ts: Date.now(),
       ttl: value.ok ? WEATHER_NOW_TTL_OK_MS : WEATHER_NOW_TTL_FAIL_MS,
       value
     });
     return value;
   } catch (e) {
-    console.error('weatherNow:', e);
+    console.error(`${label}:`, e);
     return { ok: false, error: 'upstream' };
   }
+}
+
+async function weatherNow(env, ctx, lat, lon) {
+  return weatherCachedRun(_weatherNowCache, 'weatherNow', env, ctx, lat, lon, weatherNowCompute);
+}
+
+// ============================================================
+// PUBLIC WIDGET FEED: GET /api/widget (v1.66.0)
+// ============================================================
+// Compact Smart forecast for the Claude iPhone widget: now, the rest of today,
+// the next 24 hours and 5 days. Same Smart path as the bot's summary and
+// WeatherNow (fetchWeather with source 'smart'); no Smart math here. Read-only,
+// cached per point, so many phones at one place cost one upstream request.
+// Display rules follow the site: "today" counts only the hours from now on,
+// a day's probability is the max of its hourly probabilities, and a wet
+// weather_code (the max over the models) with no millimetres shows as cloudy.
+
+const WEATHER_WIDGET_HOURS = 24;
+const WEATHER_WIDGET_DAYS = 5;
+const _weatherWidgetCache = new Map(); // "lat2_lon2" -> { ts, ttl, value }
+
+// WMO codes of drizzle, rain, snow, showers and thunderstorms.
+function weatherWidgetWetCode(code) {
+  return code != null && ((code >= 51 && code <= 67) || (code >= 71 && code <= 86) || (code >= 95 && code <= 99));
+}
+
+async function weatherWidgetCompute(env, ctx, lat, lon) {
+  const upstream = { ok: false, error: 'upstream' };
+  const [lat1, lon1] = accGridCoords(lat, lon);
+  const cell = `${lat1.toFixed(1)}_${lon1.toFixed(1)}`;
+  if (ctx && typeof ctx.waitUntil === 'function') {
+    ctx.waitUntil(weatherNowKeepCellRegistered(env, lat1, lon1));
+  }
+  const smartCfg = await getSmartConfig(env, lat, lon);
+  const samplesP = weatherNowCountSamples(env, cell);
+  const fc = await fetchWeather(lat, lon, { source: 'smart' }, env);
+  if (!fc || !fc.hourly || !Array.isArray(fc.hourly.time) || fc.hourly.time.length === 0) return upstream;
+  const h = fc.hourly;
+  const d = fc.daily || {};
+  const utcOffsetSec = (typeof fc.utcOffsetSec === 'number') ? fc.utcOffsetSec : 0;
+  const nowIdx = findNowIdx(h.time, utcOffsetSec);
+  const num = (arr, i) => (Array.isArray(arr) && typeof arr[i] === 'number' && Number.isFinite(arr[i])) ? arr[i] : null;
+  const hourCode = (i) => {
+    const c = num(h.weather_code, i);
+    if (c == null) return null;
+    return (weatherWidgetWetCode(c) && (num(h.precipitation, i) || 0) < 0.1) ? 3 : Math.round(c);
+  };
+  const hourAt = (i) => {
+    const p = num(h.precipitation_probability, i);
+    return {
+      time: h.time[i],
+      t: weatherNowRound1(num(h.temperature_2m, i)),
+      feels: weatherNowRound1(num(h.apparent_temperature, i)),
+      code: hourCode(i),
+      p: p == null ? null : Math.round(p),
+      mm: weatherNowRound1(num(h.precipitation, i))
+    };
+  };
+  const now = hourAt(nowIdx);
+  if (now.t == null) return upstream;
+
+  const hours = [];
+  for (let i = nowIdx; i < h.time.length && hours.length < WEATHER_WIDGET_HOURS; i++) hours.push(hourAt(i));
+
+  const hhmm = (iso) => (typeof iso === 'string' && iso.length >= 16) ? iso.slice(11, 16) : null;
+  const days = [];
+  const dTimes = Array.isArray(d.time) ? d.time : [];
+  for (let k = 0; k < dTimes.length && days.length < WEATHER_WIDGET_DAYS; k++) {
+    const date = dTimes[k];
+    let pMax = null, allMm = 0, restMm = 0, restCode = null;
+    for (let i = 0; i < h.time.length; i++) {
+      if (!String(h.time[i]).startsWith(date)) continue;
+      const mm = num(h.precipitation, i) || 0;
+      allMm += mm;
+      if (k === 0 && i < nowIdx) continue;
+      restMm += mm;
+      const p = num(h.precipitation_probability, i);
+      if (p != null && (pMax == null || p > pMax)) pMax = p;
+      const c = hourCode(i);
+      if (c != null && (restCode == null || c > restCode)) restCode = c;
+    }
+    const sum = num(d.precipitation_sum, k);
+    let mm;
+    let code;
+    if (k === 0) {
+      // The sum of hourly medians understates the daily median sum (see the
+      // site, v1.61.0): spread the daily sum over the day's hourly profile.
+      mm = (sum != null && allMm > 0 && sum > allMm) ? sum * (restMm / allMm) : restMm;
+      code = restCode;
+    } else {
+      mm = (sum != null) ? sum : allMm;
+      const c = num(d.weather_code, k);
+      code = (c == null) ? null : ((weatherWidgetWetCode(c) && mm <= 0.5) ? 3 : Math.round(c));
+    }
+    days.push({
+      date,
+      tMin: weatherNowRound1(num(d.temperature_2m_min, k)),
+      tMax: weatherNowRound1(num(d.temperature_2m_max, k)),
+      code,
+      p: pMax == null ? null : Math.round(pMax),
+      mm: weatherNowRound1(mm),
+      sunrise: hhmm(Array.isArray(d.sunrise) ? d.sunrise[k] : null),
+      sunset: hhmm(Array.isArray(d.sunset) ? d.sunset[k] : null)
+    });
+  }
+
+  return {
+    ok: true,
+    source: smartCfg ? 'smart' : 'avg',
+    cell,
+    samples: await samplesP,
+    utcOffsetSec,
+    timezone: fc.timezone || null,
+    now,
+    hours,
+    days,
+    credit: WEATHER_NOW_CREDIT,
+    at: Date.now()
+  };
+}
+
+async function weatherWidget(env, ctx, lat, lon) {
+  return weatherCachedRun(_weatherWidgetCache, 'weatherWidget', env, ctx, lat, lon, weatherWidgetCompute);
 }
 
 export class WeatherNow extends WorkerEntrypoint {

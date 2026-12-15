@@ -3,8 +3,8 @@
 > Шпаргалка для входа в проект в новой сессии Claude.
 > **Полная история проекта** — [PROJECT_STATUS.md](PROJECT_STATUS.md).
 >
-> **Дата обновления:** 1 декабря 2026
-> **Текущая версия:** v1.65.0 (бот: закрытая RPC-точка `WeatherNow.now(lat, lon)` в конце bot/src/index.js для Service Binding; потребитель бот Svitlo, binding METEO / entrypoint WeatherNow; тест `TZ=UTC node scripts/test-weather-now.mjs`. Сайт не менялся. v1.64.2 ниже: автокалибровка дождя 45/15)
+> **Дата обновления:** 15 декабря 2026
+> **Текущая версия:** v1.66.0 (бот: публичный `GET /api/widget` с компактным Smart-прогнозом для виджета iPhone в приложении Claude; тест `TZ=UTC node scripts/test-widget-api.mjs`. v1.65.0 ниже: закрытая RPC-точка WeatherNow для бота Svitlo)
 > **Состояние:** план «максимальной точности» (этапы 1–4) завершён и в проде; UI-апгрейд V1 (v1.56.0) завершён и в проде; проект в фазе накопления accuracy-данных — см. раздел 7
 
 ---
