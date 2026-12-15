@@ -411,6 +411,8 @@ const I18N = {
     'settings.theme.light.full': 'Светлая',
     'settings.theme.system.unit': '🖥',
     'settings.theme.system.full': 'Системная',
+    'settings.theme.anthropic.unit': '🏺',
+    'settings.theme.anthropic.full': 'Anthropic',
     'settings.lang.title': 'Язык интерфейса',
     'settings.temp.title': 'Температура',
     'settings.temp.c': 'Цельсий',
@@ -877,6 +879,8 @@ const I18N = {
     'settings.theme.light.full': 'Світла',
     'settings.theme.system.unit': '🖥',
     'settings.theme.system.full': 'Системна',
+    'settings.theme.anthropic.unit': '🏺',
+    'settings.theme.anthropic.full': 'Anthropic',
     'settings.lang.title': 'Мова інтерфейсу',
     'settings.temp.title': 'Температура',
     'settings.temp.c': 'Цельсій',
@@ -1343,6 +1347,8 @@ const I18N = {
     'settings.theme.light.full': 'Light',
     'settings.theme.system.unit': '🖥',
     'settings.theme.system.full': 'System',
+    'settings.theme.anthropic.unit': '🏺',
+    'settings.theme.anthropic.full': 'Anthropic',
     'settings.lang.title': 'Interface language',
     'settings.temp.title': 'Temperature',
     'settings.temp.c': 'Celsius',
@@ -1808,6 +1814,8 @@ const I18N = {
     'settings.theme.light.full': 'Hell',
     'settings.theme.system.unit': '🖥',
     'settings.theme.system.full': 'System',
+    'settings.theme.anthropic.unit': '🏺',
+    'settings.theme.anthropic.full': 'Anthropic',
     'settings.lang.title': 'Sprache der Oberfläche',
     'settings.temp.title': 'Temperatur',
     'settings.temp.c': 'Celsius',
@@ -2273,6 +2281,8 @@ const I18N = {
     'settings.theme.light.full': 'Jasny',
     'settings.theme.system.unit': '🖥',
     'settings.theme.system.full': 'Systemowy',
+    'settings.theme.anthropic.unit': '🏺',
+    'settings.theme.anthropic.full': 'Anthropic',
     'settings.lang.title': 'Język interfejsu',
     'settings.temp.title': 'Temperatura',
     'settings.temp.c': 'Celsjusz',
@@ -2739,6 +2749,8 @@ const I18N = {
     'settings.theme.light.full': 'Světlý',
     'settings.theme.system.unit': '🖥',
     'settings.theme.system.full': 'Systémový',
+    'settings.theme.anthropic.unit': '🏺',
+    'settings.theme.anthropic.full': 'Anthropic',
     'settings.lang.title': 'Jazyk rozhraní',
     'settings.temp.title': 'Teplota',
     'settings.temp.c': 'Celsius',
@@ -3205,6 +3217,8 @@ const I18N = {
     'settings.theme.light.full': 'Clair',
     'settings.theme.system.unit': '🖥',
     'settings.theme.system.full': 'Système',
+    'settings.theme.anthropic.unit': '🏺',
+    'settings.theme.anthropic.full': 'Anthropic',
     'settings.lang.title': 'Langue de l\'interface',
     'settings.temp.title': 'Température',
     'settings.temp.c': 'Celsius',
@@ -3670,6 +3684,8 @@ const I18N = {
     'settings.theme.light.full': 'Chiaro',
     'settings.theme.system.unit': '🖥',
     'settings.theme.system.full': 'Sistema',
+    'settings.theme.anthropic.unit': '🏺',
+    'settings.theme.anthropic.full': 'Anthropic',
     'settings.lang.title': 'Lingua dell\'interfaccia',
     'settings.temp.title': 'Temperatura',
     'settings.temp.c': 'Celsius',
@@ -4135,6 +4151,8 @@ const I18N = {
     'settings.theme.light.full': 'Claro',
     'settings.theme.system.unit': '🖥',
     'settings.theme.system.full': 'Sistema',
+    'settings.theme.anthropic.unit': '🏺',
+    'settings.theme.anthropic.full': 'Anthropic',
     'settings.lang.title': 'Idioma de la interfaz',
     'settings.temp.title': 'Temperatura',
     'settings.temp.c': 'Celsius',
@@ -4600,6 +4618,8 @@ const I18N = {
     'settings.theme.light.full': 'Luminos',
     'settings.theme.system.unit': '🖥',
     'settings.theme.system.full': 'Sistem',
+    'settings.theme.anthropic.unit': '🏺',
+    'settings.theme.anthropic.full': 'Anthropic',
     'settings.lang.title': 'Limba interfeței',
     'settings.temp.title': 'Temperatură',
     'settings.temp.c': 'Celsius',
@@ -5065,6 +5085,8 @@ const I18N = {
     'settings.theme.light.full': 'Világos',
     'settings.theme.system.unit': '🖥',
     'settings.theme.system.full': 'Rendszer',
+    'settings.theme.anthropic.unit': '🏺',
+    'settings.theme.anthropic.full': 'Anthropic',
     'settings.lang.title': 'A felület nyelve',
     'settings.temp.title': 'Hőmérséklet',
     'settings.temp.c': 'Celsius',
@@ -5530,6 +5552,8 @@ const I18N = {
     'settings.theme.light.full': 'Svetlý',
     'settings.theme.system.unit': '🖥',
     'settings.theme.system.full': 'Systémový',
+    'settings.theme.anthropic.unit': '🏺',
+    'settings.theme.anthropic.full': 'Anthropic',
     'settings.lang.title': 'Jazyk rozhrania',
     'settings.temp.title': 'Teplota',
     'settings.temp.c': 'Celsius',
@@ -5995,6 +6019,8 @@ const I18N = {
     'settings.theme.light.full': 'Claro',
     'settings.theme.system.unit': '🖥',
     'settings.theme.system.full': 'Sistema',
+    'settings.theme.anthropic.unit': '🏺',
+    'settings.theme.anthropic.full': 'Anthropic',
     'settings.lang.title': 'Idioma da interface',
     'settings.temp.title': 'Temperatura',
     'settings.temp.c': 'Celsius',
@@ -6460,6 +6486,8 @@ const I18N = {
     'settings.theme.light.full': 'Licht',
     'settings.theme.system.unit': '🖥',
     'settings.theme.system.full': 'Systeem',
+    'settings.theme.anthropic.unit': '🏺',
+    'settings.theme.anthropic.full': 'Anthropic',
     'settings.lang.title': 'Taal van de interface',
     'settings.temp.title': 'Temperatuur',
     'settings.temp.c': 'Celsius',
@@ -6925,6 +6953,8 @@ const I18N = {
     'settings.theme.light.full': 'Açık',
     'settings.theme.system.unit': '🖥',
     'settings.theme.system.full': 'Sistem',
+    'settings.theme.anthropic.unit': '🏺',
+    'settings.theme.anthropic.full': 'Anthropic',
     'settings.lang.title': 'Arayüz dili',
     'settings.temp.title': 'Sıcaklık',
     'settings.temp.c': 'Celsius',
@@ -7390,6 +7420,8 @@ const I18N = {
     'settings.theme.light.full': 'Φωτεινό',
     'settings.theme.system.unit': '🖥',
     'settings.theme.system.full': 'Σύστημα',
+    'settings.theme.anthropic.unit': '🏺',
+    'settings.theme.anthropic.full': 'Anthropic',
     'settings.lang.title': 'Γλώσσα διεπαφής',
     'settings.temp.title': 'Θερμοκρασία',
     'settings.temp.c': 'Κελσίου',
@@ -8318,7 +8350,8 @@ const state = {
    ============================================ */
 let _themeMql = null;
 function resolveTheme(value) {
-  if (value === 'system') {
+  // 'anthropic' follows the system light/dark mode, as 'system' does
+  if (value === 'system' || value === 'anthropic') {
     if (!_themeMql) _themeMql = window.matchMedia('(prefers-color-scheme: dark)');
     return _themeMql.matches ? 'dark' : 'light';
   }
@@ -8332,14 +8365,20 @@ function applyTheme() {
     document.documentElement.removeAttribute('data-theme');
   }
   // meta theme-color (статус-бар iOS PWA, Android Chrome)
+  const anthropic = state.theme === 'anthropic';
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', effective === 'light' ? '#ffeacc' : '#02061a');
+  if (meta) meta.setAttribute('content', anthropic ? (effective === 'light' ? '#FAF9F5' : '#141413') : (effective === 'light' ? '#ffeacc' : '#02061a'));
   // apple status-bar — в light PWA должна быть default (тёмный текст на светлом)
   const apple = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
   if (apple) apple.setAttribute('content', effective === 'light' ? 'default' : 'black-translucent');
+  // The Anthropic palette on top of the light or dark base. Charts and inline
+  // SVG drawn before the switch are drawn again with the new colors.
+  if (applyPalette(anthropic ? effective : null)) {
+    try { if (getForecast(currentSourceId)) renderAll(); } catch (_) { /* no forecast yet */ }
+  }
 }
 function setTheme(value) {
-  if (!['dark','light','system'].includes(value)) value = 'dark';
+  if (!['dark','light','system','anthropic'].includes(value)) value = 'dark';
   state.theme = value;
   applyTheme();
   saveSettings();
@@ -8354,11 +8393,11 @@ function setTheme(value) {
     if (af && af[0] && typeof renderHeroScene === 'function') renderHeroScene(af[0]);
   } catch (e) { /* hero ещё не отрисован */ }
   // Слушатель системной темы — только когда в system-режиме
-  if (value === 'system') {
+  if (value === 'system' || value === 'anthropic') {
     if (!_themeMql) _themeMql = window.matchMedia('(prefers-color-scheme: dark)');
     if (_themeMql && !_themeMql._themeListener) {
       const handler = () => {
-        if (state.theme === 'system') {
+        if (state.theme === 'system' || state.theme === 'anthropic') {
           applyTheme();
           if (typeof applySourceTheme === 'function') applySourceTheme();
           if (typeof renderSourceButtons === 'function') renderSourceButtons();
@@ -8369,6 +8408,272 @@ function setTheme(value) {
       else _themeMql.addListener(handler);
     }
   }
+}
+
+/* ============================================
+   ANTHROPIC PALETTE (v1.67.0)
+   The 'anthropic' theme follows the system light/dark mode like 'system',
+   then recolors the whole page into the Anthropic palette: clay #D97757,
+   ivory #FAF9F5, near-black #141413, warm grays #E8E6DC / #262624,
+   sky #6A9BCC for rain. One color map (paletteColor) serves everything:
+   - CSS: the rules of style.css are read through the CSSOM once per mode,
+     each color is mapped, and the result goes into <style id="paletteStyle">
+     with +1 attribute of specificity, so the cascade keeps its order;
+   - canvas (Chart.js and our own charts): fillStyle, strokeStyle,
+     shadowColor and gradient stops are mapped while the palette is on;
+   - inline SVG and inline styles in rendered HTML: a MutationObserver maps
+     fill, stroke, stop-color, flood-color and style colors, and keeps the
+     original in data-pal-* so that switching back restores it.
+   ============================================ */
+const PALETTE = { active: false, mode: null, cache: new Map(), outputs: new Set(), observer: null, hooked: false };
+const PALETTE_ATTRS = ['fill', 'stroke', 'stop-color', 'flood-color', 'lighting-color'];
+const PALETTE_SHADOW_PROPS = /shadow|filter/;
+// Cyan is both the main accent and the color of rain on this site. Where the
+// selector or the element is about precipitation, cyan becomes sky, not clay.
+const PALETTE_RAIN_SEL = /prec|rain|radar|drop|shower|drizzle|wetter|\.dr-mm|\.mh-mm|\.hour-cell \.p\b|\.pdm-|\.metric-icon\.rain/i;
+const PALETTE_RAIN_DOM = '[class*="prec"],[class*="rain"],[class*="radar"],[class*="drop"],[class*="pdm-"],.dr-mm,.mh-mm,#precipDetailModal';
+function paletteRgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+  if (mx === mn) return [0, 0, l];
+  const d = mx - mn, s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+  const h = mx === r ? ((g - b) / d + (g < b ? 6 : 0)) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, s, l];
+}
+function paletteHslToRgb(h, s, l) {
+  const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
+}
+// Maps 1 color (r, g, b in 0..255) into the palette of the mode ('dark' or 'light').
+// Neutrals and tinted grounds become warm neutrals of the same lightness;
+// vivid colors keep their role by hue band: cyan/teal -> clay, blue -> sky,
+// violet -> heather, pink -> fig, green -> olive, yellow -> gold, orange -> kraft, red stays red.
+function paletteMapRgb(r, g, b, mode, rain) {
+  const [h, s, l] = paletteRgbToHsl(r, g, b), dark = mode === 'dark';
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  if (s < 0.12 || l > 0.9 || l < 0.08 || (l < 0.3 && s < 0.9 && (h > 190 && h < 280))) {
+    // warm neutrals: #141413, #262624 ... #E8E6DC, #FAF9F5
+    let nl = l;
+    if (dark && l < 0.3) nl = clamp(l * 0.85 + 0.03, 0.075, 0.3);
+    if (l > 0.96) nl = 0.97;
+    const ns = nl > 0.6 ? 0.08 + 0.25 * (nl - 0.6) / 0.4 : 0.03;
+    return paletteHslToRgb(50, ns, nl);
+  }
+  if (l < 0.3) {   // dark tinted (brown text of the light theme, deep shades)
+    return paletteHslToRgb(30, Math.min(s, 0.06), clamp(l, 0.075, 0.3));
+  }
+  // vivid colors by hue band: [target hue, saturation, lightness on dark, lightness on light]
+  let t;
+  if (h >= 160 && h < 200) t = rain ? [210, 0.48, 0.61, 0.43] : [15, 0.63, 0.6, 0.41];   // clay #D97757 / deep clay #A8492A; rain: sky
+  else if (h >= 200 && h < 250) t = [210, 0.48, 0.61, 0.43]; // sky #6A9BCC / deep sky
+  else if (h >= 250 && h < 290) t = [248, 0.22, 0.76, 0.45]; // heather #CBCADB / deep heather
+  else if (h >= 290 && h < 345) t = [338, 0.45, 0.6, 0.44];  // fig #C46686
+  else if (h >= 70 && h < 160) t = [88, 0.3, 0.6, 0.36];     // olive #788C5D family
+  else if (h >= 45 && h < 70) t = [42, 0.68, 0.64, 0.4];     // gold
+  else if (h >= 22 && h < 45) t = [26, 0.5, 0.66, 0.42];     // kraft #D4A27F
+  else if (h >= 12 && h < 22) t = [15, 0.63, 0.6, 0.41];     // terracotta accents of the light theme -> clay
+  else return paletteHslToRgb(h, s * 0.8, l);                // red: keep the warning
+  // keep part of the original lightness spread, so that tints and shades stay apart
+  // and part of the original saturation, so that a slate stays a muted slate
+  const base = dark ? t[2] : t[3], nl = clamp(base + (l - 0.55) * 0.45, 0.25, 0.9);
+  return paletteHslToRgb(t[0], t[1] * Math.min(1, s / 0.6), nl);
+}
+function paletteColor(str, mode, prop, rain) {
+  if (!PALETTE.active || typeof str !== 'string' || PALETTE.outputs.has(str)) return str;   // mapped once only
+  mode = mode || PALETTE.mode;
+  const shadow = !!(prop && PALETTE_SHADOW_PROPS.test(prop));
+  const line = mode === 'light' && !!(prop && /border|outline/.test(prop));
+  const key = mode + (shadow ? 's' : '') + (rain ? 'r' : '') + (line ? 'b' : '') + str;
+  const hit = PALETTE.cache.get(key);
+  if (hit !== undefined) return hit;
+  const out = str.replace(/#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)|\b(white|black)\b/gi,
+    (m, hex, r, g, b, a, named, at, whole) => {
+      if (hex && whole.slice(Math.max(0, at - 4), at) === 'url(') return m;   // url(#gradient-id), not a color
+      let R, G, B, A = 1;
+      if (hex) {
+        const x = hex.length <= 4 ? hex.split('').map(c => c + c).join('') : hex;
+        R = parseInt(x.slice(0, 2), 16); G = parseInt(x.slice(2, 4), 16); B = parseInt(x.slice(4, 6), 16);
+        if (x.length === 8) A = parseInt(x.slice(6, 8), 16) / 255;
+      } else if (named) {
+        R = G = B = named.toLowerCase() === 'white' ? 255 : 0;
+      } else {
+        R = +r; G = +g; B = +b;
+        if (a !== undefined) A = a.endsWith('%') ? parseFloat(a) / 100 : +a;
+      }
+      const [nr, ng, nb] = paletteMapRgb(R, G, B, mode, rain);
+      const [, ss] = paletteRgbToHsl(nr, ng, nb);
+      if (shadow && ss > 0.25) A *= 0.4;   // the palette is flat: colored glows fade
+      // on ivory, faint colored outlines of cards become thin warm-gray lines
+      if (line && A <= 0.45 && ss > 0.25) return `rgba(20,20,19,${+Math.min(0.16, A * 0.6).toFixed(3)})`;
+      return A >= 1 ? '#' + [nr, ng, nb].map(v => v.toString(16).padStart(2, '0')).join('') : `rgba(${nr},${ng},${nb},${+A.toFixed(3)})`;
+    });
+  PALETTE.cache.set(key, out);
+  if (out !== str) PALETTE.outputs.add(out);
+  return out;
+}
+
+// CSS: rebuild the rules of style.css with mapped colors.
+const PALETTE_COLOR_PROP = /color|background|border|outline|shadow|fill|stroke|filter|caret|decoration|^--/;
+function paletteSelector(sel) {
+  return sel.split(/,(?![^()]*\))/).map(raw => {
+    let s = raw.trim();
+    const light = s.startsWith(':root[data-theme="light"]');
+    if (light) return ':root[data-palette="anthropic"][data-theme="light"]' + s.slice(':root[data-theme="light"]'.length);
+    if (/^(html|:root)\b/.test(s)) return s.replace(/^(html|:root)/, '$1[data-palette="anthropic"]');
+    return '[data-palette="anthropic"] ' + s;
+  }).join(', ');
+}
+function paletteRulesCss(rules, mode) {
+  let css = '';
+  for (const rule of rules) {
+    if (rule.type === 1) {   // CSSStyleRule
+      const sel = rule.selectorText || '';
+      const isLight = sel.includes('[data-theme="light"]');
+      if (isLight && mode === 'dark') continue;   // light rules never apply in the dark mode
+      const rain = PALETTE_RAIN_SEL.test(sel);
+      let decl = '';
+      for (let i = 0; i < rule.style.length; i++) {
+        const p = rule.style[i];
+        if (!PALETTE_COLOR_PROP.test(p)) continue;
+        const v = rule.style.getPropertyValue(p);
+        if (!v || !/#|rgb|\bwhite\b|\bblack\b/i.test(v)) continue;
+        const nv = paletteColor(v, mode, p, rain);
+        if (nv !== v) decl += `${p}:${nv}${rule.style.getPropertyPriority(p) ? ' !important' : ''};`;
+      }
+      if (decl) css += `${paletteSelector(sel)}{${decl}}\n`;
+    } else if (rule.type === 4 && rule.cssRules) {   // @media
+      const inner = paletteRulesCss(rule.cssRules, mode);
+      if (inner) css += `@media ${rule.conditionText || rule.media.mediaText}{\n${inner}}\n`;
+    } else if (rule.type === 12 && rule.cssRules) {  // @supports
+      const inner = paletteRulesCss(rule.cssRules, mode);
+      if (inner) css += `@supports ${rule.conditionText}{\n${inner}}\n`;
+    }
+  }
+  return css;
+}
+function paletteBuildCss(mode) {
+  let css = '';
+  for (const sheet of document.styleSheets) {
+    if (sheet.ownerNode && sheet.ownerNode.id === 'paletteStyle') continue;
+    if (sheet.href && !/\/style\.css(\?|$)/.test(sheet.href)) continue;   // fonts, Leaflet: not ours
+    let rules;
+    try { rules = sheet.cssRules; } catch (_) { continue; }   // cross-origin sheets
+    if (!rules) continue;
+    css += paletteRulesCss(rules, mode);
+  }
+  // Flat grounds: no navy or peach gradients under the content.
+  const ground = mode === 'dark' ? '#141413' : '#FAF9F5';
+  css += `html[data-palette="anthropic"]{background-color:${ground} !important}\n`
+    + `[data-palette="anthropic"] body{background:${ground} !important}\n`;
+  return css;
+}
+
+// Canvas: map colors at the moment they are set. A canvas inside a
+// precipitation block draws its cyan as sky.
+const PALETTE_CANVAS_RAIN = new WeakMap();
+function paletteCanvasRain(canvas) {
+  if (!canvas || !canvas.closest) return false;
+  if (PALETTE_CANVAS_RAIN.has(canvas)) return PALETTE_CANVAS_RAIN.get(canvas);
+  const rain = !!canvas.closest(PALETTE_RAIN_DOM);
+  if (canvas.isConnected) PALETTE_CANVAS_RAIN.set(canvas, rain);   // a canvas not yet in the page is asked again later
+  return rain;
+}
+function paletteHookCanvas() {
+  if (PALETTE.hooked || typeof CanvasRenderingContext2D === 'undefined') return;
+  PALETTE.hooked = true;
+  const proto = CanvasRenderingContext2D.prototype;
+  for (const prop of ['fillStyle', 'strokeStyle', 'shadowColor']) {
+    const d = Object.getOwnPropertyDescriptor(proto, prop);
+    if (!d || !d.set) continue;
+    Object.defineProperty(proto, prop, { ...d, set(v) {
+      d.set.call(this, typeof v === 'string' && PALETTE.active ? paletteColor(v, null, prop === 'shadowColor' ? 'shadow' : prop, paletteCanvasRain(this.canvas)) : v);
+    } });
+  }
+  for (const make of ['createLinearGradient', 'createRadialGradient', 'createConicGradient']) {
+    const orig = proto[make];
+    if (typeof orig !== 'function') continue;
+    proto[make] = function (...args) { const g = orig.apply(this, args); if (PALETTE.active) g.__palRain = paletteCanvasRain(this.canvas); return g; };
+  }
+  if (typeof CanvasGradient !== 'undefined') {
+    const add = CanvasGradient.prototype.addColorStop;
+    CanvasGradient.prototype.addColorStop = function (o, c) { return add.call(this, o, paletteColor(c, null, null, !!this.__palRain)); };
+  }
+}
+
+// Inline SVG attributes and inline styles of rendered HTML.
+const PALETTE_WRITTEN = new WeakMap();
+function paletteMapElement(el) {
+  if (!el || el.nodeType !== 1) return;
+  let written = PALETTE_WRITTEN.get(el), rain;
+  const isRain = () => (rain === undefined ? (rain = !!el.closest(PALETTE_RAIN_DOM)) : rain);
+  for (const a of PALETTE_ATTRS) {
+    const v = el.getAttribute(a);
+    if (!v || (written && written[a] === v) || !/#|rgb|white|black/i.test(v)) continue;
+    const nv = paletteColor(v, null, a, isRain());
+    if (nv === v) continue;
+    if (!el.hasAttribute('data-pal-' + a)) el.setAttribute('data-pal-' + a, v);
+    el.setAttribute(a, nv);
+    (written = written || {})[a] = nv;
+  }
+  const st = el.getAttribute('style');
+  if (st && (!written || written.style !== st) && /#|rgb|white|black/i.test(st)) {
+    let changed = false;
+    for (let i = 0; i < el.style.length; i++) {
+      const p = el.style[i];
+      if (!PALETTE_COLOR_PROP.test(p)) continue;
+      const v = el.style.getPropertyValue(p), nv = paletteColor(v, null, p, isRain());
+      if (nv !== v) { if (!changed && !el.hasAttribute('data-pal-style')) el.setAttribute('data-pal-style', st); changed = true; el.style.setProperty(p, nv, el.style.getPropertyPriority(p)); }
+    }
+    if (changed) (written = written || {}).style = el.getAttribute('style');
+  }
+  if (written) PALETTE_WRITTEN.set(el, written);
+}
+function paletteMapTree(root) {
+  if (!root || root.nodeType !== 1) return;
+  paletteMapElement(root);
+  for (const el of root.querySelectorAll('[style],[fill],[stroke],[stop-color],[flood-color],[lighting-color]')) paletteMapElement(el);
+}
+function paletteRestoreTree() {
+  for (const a of [...PALETTE_ATTRS, 'style']) {
+    for (const el of document.querySelectorAll('[data-pal-' + a + ']')) {
+      el.setAttribute(a, el.getAttribute('data-pal-' + a));
+      el.removeAttribute('data-pal-' + a);
+      PALETTE_WRITTEN.delete(el);
+    }
+  }
+}
+
+// Turns the palette on for a mode ('dark' or 'light'), or off with null.
+function applyPalette(mode) {
+  const root = document.documentElement;
+  if (PALETTE.mode === mode) return false;
+  PALETTE.mode = mode;
+  PALETTE.active = !!mode;
+  PALETTE.outputs.clear();
+  let styleEl = document.getElementById('paletteStyle');
+  if (!mode) {
+    root.removeAttribute('data-palette');
+    if (styleEl) styleEl.textContent = '';
+    if (PALETTE.observer) { PALETTE.observer.disconnect(); PALETTE.observer = null; }
+    paletteRestoreTree();
+    return true;
+  }
+  paletteHookCanvas();
+  if (!styleEl) { styleEl = document.createElement('style'); styleEl.id = 'paletteStyle'; document.head.appendChild(styleEl); }
+  if (PALETTE.observer) PALETTE.observer.disconnect();
+  paletteRestoreTree();   // a change of mode maps from the originals again
+  styleEl.textContent = paletteBuildCss(mode);
+  root.setAttribute('data-palette', 'anthropic');
+  paletteMapTree(document.body);
+  PALETTE.observer = new MutationObserver(list => {
+    for (const m of list) {
+      if (m.type === 'childList') { for (const n of m.addedNodes) paletteMapTree(n); }
+      else paletteMapElement(m.target);
+    }
+  });
+  PALETTE.observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', ...PALETTE_ATTRS] });
+  return true;
 }
 
 function t(key, params) {
@@ -8733,7 +9038,7 @@ function loadSavedSettings() {
         if (typeof s.voice.voiceURI === 'string') state.voice.voiceURI = s.voice.voiceURI;
         if (typeof s.voice.rate === 'number' && s.voice.rate >= 0.5 && s.voice.rate <= 2) state.voice.rate = s.voice.rate;
       }
-      if (['dark','light','system'].includes(s.theme)) state.theme = s.theme;
+      if (['dark','light','system','anthropic'].includes(s.theme)) state.theme = s.theme;
     }
   } catch (e) {
     console.warn('Не удалось прочитать настройки:', e);
@@ -9285,10 +9590,8 @@ const SOURCE_COLORS_LIGHT = {
   ukmo:      '#16a34a'   // green-dark
 };
 function effectiveSourceColor(s) {
-  if (state.theme && resolveTheme(state.theme) === 'light') {
-    return SOURCE_COLORS_LIGHT[s.id] || s.color;
-  }
-  return s.color;
+  const c = (state.theme && resolveTheme(state.theme) === 'light') ? (SOURCE_COLORS_LIGHT[s.id] || s.color) : s.color;
+  return PALETTE.active ? paletteColor(c) : c;   // the Anthropic palette maps the source colors too
 }
 function applySourceTheme() {
   const s = getCurrentSource();
@@ -15437,7 +15740,7 @@ function refreshSegmentedActive() {
 
 function setupSegmentedHandlers() {
   const groups = [
-    { id: 'segTheme',    allowed: ['dark','light','system'],   apply: v => { setTheme(v); },
+    { id: 'segTheme',    allowed: ['dark','light','system','anthropic'], apply: v => { setTheme(v); },
       skipApplyAll: true /* setTheme сам всё делает, applyAll не нужен */ },
     { id: 'segLang',     allowed: SUPPORTED_LANGS,             apply: v => { state.lang = v; syncLangToBot(); } },
     { id: 'segTemp',     allowed: ['C','F'],                   apply: v => { state.units.temp = v; } },
@@ -19328,8 +19631,8 @@ applyTheme();
 // иначе будет короткая вспышка дефолтного cyan на light-теме.
 if (typeof applySourceTheme === 'function') applySourceTheme();
 // Если тема = system — слушать смену OS-темы
-if (state.theme === 'system') {
-  setTheme('system'); // повторно, чтобы навесить слушатель matchMedia
+if (state.theme === 'system' || state.theme === 'anthropic') {
+  setTheme(state.theme); // повторно, чтобы навесить слушатель matchMedia
 }
 // v1.56.2 (этап 3): плавающий нижний док-навигация (Сейчас/Часы/Дни/Ещё).
 // Scrollspy: одна rAF-throttled линия активации под прилипшей шапкой — активным
