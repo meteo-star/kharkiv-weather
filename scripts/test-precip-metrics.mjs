@@ -19,8 +19,8 @@ const code =
   slice('const WET_DAY_MM', '// === Bias-correction') +
   slice('function precipScoreOf', '// Качество: 0 (отлично)');
 
-const { computeAccuracyStats, precipScoreOf, accuracyComposite, WET_DAY_MM } =
-  new Function(`${code}; return { computeAccuracyStats, precipScoreOf, accuracyComposite, WET_DAY_MM };`)();
+const { computeAccuracyStats, precipScoreOf, accuracyComposite, accuracyRankScore, WET_DAY_MM } =
+  new Function(`${code}; return { computeAccuracyStats, precipScoreOf, accuracyComposite, accuracyRankScore, WET_DAY_MM };`)();
 
 let failed = 0;
 const assert = (cond, name, extra = '') => {
@@ -73,6 +73,37 @@ assert(accuracyComposite(stats.dryliar) > accuracyComposite(stats.perfect), 'com
 // legacy fallback: без новых полей composite использует precipMAE/10
 const legacyOnly = { tempMaxMAE: 1, tempMinMAE: 1, precipMAE: 20 };
 assert(accuracyComposite(legacyOnly) === 4, 'legacy fallback (1+1+20/10)', String(accuracyComposite(legacyOnly)));
+assert(accuracyRankScore(legacyOnly) === 4, 'rank score falls back to the plain composite without rank');
+
+// ─────────── 1b. Fair ranking (v1.67.1): proxy days and rounding ───────────
+// 8 observed days: "echo" errs by 0.74 on Tmax, "keen" by 0.70; both 0.5 on Tmin.
+// 2 proxy days (actual = echo's own forecast): echo errs 0 there.
+// Plain stats round both Tmax MAEs to 0.7 and let the proxy days help echo.
+const fair = [];
+for (let i = 0; i < 8; i++) fair.push({
+  date: `2026-07-0${i + 1}`, actualSource: 'archive',
+  actual: { tempMax: 20, tempMin: 10, precipSum: 0 },
+  predictions: {
+    echo: { tempMax: 20.74, tempMin: 10.5, precipSum: 0 },
+    keen: { tempMax: 20.70, tempMin: 10.5, precipSum: 0 }
+  }
+});
+for (const d of ['2026-07-09', '2026-07-10']) fair.push({
+  date: d,
+  actual: { tempMax: 21, tempMin: 11, precipSum: 0 },
+  predictions: { echo: { tempMax: 21, tempMin: 11, precipSum: 0 }, keen: { tempMax: 21.7, tempMin: 11.5, precipSum: 0 } }
+});
+const fs = computeAccuracyStats(fair).stats;
+assert(fs.echo.tempMaxMAE <= fs.keen.tempMaxMAE, 'plain stats: proxy days and rounding favour echo',
+  `${fs.echo.tempMaxMAE} vs ${fs.keen.tempMaxMAE}`);
+assert(Math.abs(fs.echo.rank.tempMaxMAE - 0.74) < 1e-9, 'rank: echo Tmax on archive days only, unrounded', String(fs.echo.rank.tempMaxMAE));
+assert(Math.abs(fs.keen.rank.tempMaxMAE - 0.70) < 1e-9, 'rank: keen Tmax on archive days only, unrounded', String(fs.keen.rank.tempMaxMAE));
+assert(accuracyRankScore(fs.keen) < accuracyRankScore(fs.echo), 'rank score: keen ahead of echo',
+  `${accuracyRankScore(fs.keen)} < ${accuracyRankScore(fs.echo)}`);
+// Too few observed days: the rank keeps all days (no empty ranking for a new place).
+const few = computeAccuracyStats(fair.slice(4)).stats;
+assert(few.echo.rank.tempMaxMAE != null && few.echo.nTempMax === 6 && Math.abs(few.echo.rank.tempMaxMAE - (4 * 0.74) / 6) < 1e-9,
+  'rank: under 7 observed days all days count', String(few.echo.rank.tempMaxMAE));
 
 // ───────────────────── 2. Живые данные Worker'а ─────────────────────
 const API = 'https://meteo-star-bot.stanislav-perec.workers.dev/api/accuracy';
@@ -99,7 +130,7 @@ for (const [name, lat, lon] of spots) {
         `${id.padEnd(8)} occMiss=${s.precipOccMiss != null ? String(s.precipOccMiss).padStart(5) + '%' : '    —'}` +
         ` (событий ${String(s.precipOccEvents ?? 0).padStart(2)})  amtMAE=${s.precipAmtMAE != null ? s.precipAmtMAE.toFixed(1).padStart(4) + 'мм' : '    —'}` +
         `  precipScore=${score != null ? score.toFixed(2).padStart(5) : '    —'}  composite=${comp.toFixed(2).padStart(5)}` +
-        `  legacyProbMAE=${s.precipMAE ?? '—'}`
+        `  legacyProbMAE=${s.precipMAE ?? '—'}  rank=${accuracyRankScore(s)?.toFixed(3) ?? 'n/a'}`
       );
     }
   } catch (e) {
