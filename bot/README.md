@@ -138,6 +138,8 @@ const r = await env.METEO.now(49.8913, 36.021);
 
 A compact Smart forecast for the Claude iPhone widget, public and read-only: `GET /api/widget?lat=49.89&lon=36.12`.
 
+- `src` (v1.68.0, optional): the source to show, the ids of the site: `smart` (default), `avg`, `ecmwf`, `aifs`, `gfs`, `icon`, `gem`, `jma`, `mf`, `ukmo`. The answer names it in `source` (`smart` without weights in KV answers `avg`). Each source has its own cache entry. A model without probabilities (`mf`, `jma`) gives `p: null`. Unknown: `400 { error: "invalid_source" }`.
+
 - `now`: the current hour (`time`, `t`, `feels`, `code`, `p` %, `mm`). `hours`: 24 entries from the current hour. `days`: 5 entries (`date`, `tMin`, `tMax`, `code`, `p`, `mm`, `sunrise`, `sunset`).
 - Same Smart path as the bot's summary and `WeatherNow`; `now.t` equals `WeatherNow.now().t` for the same point.
 - Display rules follow the site: the first day counts only the hours from now on, a day's `p` is the max of its hourly probabilities, a wet `code` without millimetres is shown as 3 (cloudy).

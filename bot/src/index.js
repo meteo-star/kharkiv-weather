@@ -1048,12 +1048,18 @@ async function handleApi(url, request, env, ctx) {
   // проверяем не только центральную ячейку, но и 8 соседних (радиус 10км).
   // Возвращаем ячейку с максимальным числом замеров (центр имеет небольшой
   // бонус — если данные есть и тут, и у соседа, центр в приоритете).
-  // GET /api/widget?lat=&lon= (v1.66.0): compact Smart forecast for the Claude
-  // iPhone widget. Public and read-only, cached per point (see weatherWidget).
+  // GET /api/widget?lat=&lon=[&src=] (v1.66.0): compact Smart forecast for the
+  // Claude iPhone widget. Public and read-only, cached per point and source
+  // (see weatherWidget). v1.68.0: src picks the source the widget shows:
+  // smart (default), avg or one model id of SUB_SOURCE_TO_MODEL.
   if (path === '/api/widget' && request.method === 'GET') {
     const lat = parseFloat(url.searchParams.get('lat'));
     const lon = parseFloat(url.searchParams.get('lon'));
-    const data = await weatherWidget(env, ctx, lat, lon);
+    const source = url.searchParams.get('src') || 'smart';
+    if (!WEATHER_WIDGET_SOURCES.includes(source)) {
+      return withCors(jsonResp({ ok: false, error: 'invalid_source' }, 400), origin);
+    }
+    const data = await weatherWidget(env, ctx, lat, lon, source);
     const status = data.ok ? 200 : (data.error === 'invalid_coords' ? 400 : 502);
     return withCors(jsonResp(data, status), origin);
   }
@@ -3319,23 +3325,25 @@ async function weatherNow(env, ctx, lat, lon) {
 
 const WEATHER_WIDGET_HOURS = 24;
 const WEATHER_WIDGET_DAYS = 5;
-const _weatherWidgetCache = new Map(); // "lat2_lon2" -> { ts, ttl, value }
+// v1.68.0: the sources a widget may ask for, the same ids as the site's.
+const WEATHER_WIDGET_SOURCES = ['smart', 'avg', ...Object.keys(SUB_SOURCE_TO_MODEL)];
+const _weatherWidgetCaches = new Map(); // source -> Map("lat2_lon2" -> { ts, ttl, value })
 
 // WMO codes of drizzle, rain, snow, showers and thunderstorms.
 function weatherWidgetWetCode(code) {
   return code != null && ((code >= 51 && code <= 67) || (code >= 71 && code <= 86) || (code >= 95 && code <= 99));
 }
 
-async function weatherWidgetCompute(env, ctx, lat, lon) {
+async function weatherWidgetCompute(env, ctx, lat, lon, source = 'smart') {
   const upstream = { ok: false, error: 'upstream' };
   const [lat1, lon1] = accGridCoords(lat, lon);
   const cell = `${lat1.toFixed(1)}_${lon1.toFixed(1)}`;
   if (ctx && typeof ctx.waitUntil === 'function') {
     ctx.waitUntil(weatherNowKeepCellRegistered(env, lat1, lon1));
   }
-  const smartCfg = await getSmartConfig(env, lat, lon);
+  const smartCfg = source === 'smart' ? await getSmartConfig(env, lat, lon) : null;
   const samplesP = weatherNowCountSamples(env, cell);
-  const fc = await fetchWeather(lat, lon, { source: 'smart' }, env);
+  const fc = await fetchWeather(lat, lon, { source }, env);
   if (!fc || !fc.hourly || !Array.isArray(fc.hourly.time) || fc.hourly.time.length === 0) return upstream;
   const h = fc.hourly;
   const d = fc.daily || {};
@@ -3408,7 +3416,8 @@ async function weatherWidgetCompute(env, ctx, lat, lon) {
 
   return {
     ok: true,
-    source: smartCfg ? 'smart' : 'avg',
+    // Smart with no weights yet in KV is the plain average: say so.
+    source: source === 'smart' ? (smartCfg ? 'smart' : 'avg') : source,
     cell,
     samples: await samplesP,
     utcOffsetSec,
@@ -3421,8 +3430,10 @@ async function weatherWidgetCompute(env, ctx, lat, lon) {
   };
 }
 
-async function weatherWidget(env, ctx, lat, lon) {
-  return weatherCachedRun(_weatherWidgetCache, 'weatherWidget', env, ctx, lat, lon, weatherWidgetCompute);
+async function weatherWidget(env, ctx, lat, lon, source = 'smart') {
+  if (!_weatherWidgetCaches.has(source)) _weatherWidgetCaches.set(source, new Map());
+  return weatherCachedRun(_weatherWidgetCaches.get(source), 'weatherWidget', env, ctx, lat, lon,
+    (e, c, la, lo) => weatherWidgetCompute(e, c, la, lo, source));
 }
 
 export class WeatherNow extends WorkerEntrypoint {
