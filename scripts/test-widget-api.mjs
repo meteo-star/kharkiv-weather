@@ -132,6 +132,24 @@ const bad = await callApi('?lat=abc&lon=36');
 assert(bad.status === 400 && bad.body.error === 'invalid_coords', 'invalid coordinates -> 400 invalid_coords');
 const none = await callApi('');
 assert(none.status === 400 && none.body.error === 'invalid_coords', 'missing coordinates -> 400 invalid_coords');
+
+// ============ 5. Source choice (v1.68.0) ============
+const ec = await callApi(`?lat=${BUDY.lat}&lon=${BUDY.lon}&src=ecmwf`);
+const fcEc = await mod.fetchWeather(BUDY.lat, BUDY.lon, { source: 'ecmwf' }, env);
+const idxEc = mod.findNowIdx(fcEc.hourly.time, fcEc.utcOffsetSec);
+assert(ec.status === 200 && ec.body.ok && ec.body.source === 'ecmwf', 'src=ecmwf: 200, source ecmwf', `${ec.status}/${ec.body.source}`);
+assert(ec.body.now.t === round1(fcEc.hourly.temperature_2m[idxEc]), 'src=ecmwf: now.t = the ECMWF path', `${ec.body.now.t}`);
+assert(ec.body.hours.length === 24 && ec.body.days.length === 5, 'src=ecmwf: 24 hours, 5 days');
+assert(ec.body.at !== w.at, 'src=ecmwf: its own cache entry, not the Smart one');
+const av = await callApi(`?lat=${BUDY.lat}&lon=${BUDY.lon}&src=avg`);
+assert(av.status === 200 && av.body.source === 'avg', 'src=avg: 200, source avg', av.body.source);
+const sm = await callApi(`?lat=${BUDY.lat}&lon=${BUDY.lon}&src=smart`);
+assert(sm.body.at === w.at && sm.body.source === 'smart', 'src=smart: the same answer as no src (cache shared)');
+const mf = await callApi(`?lat=${BUDY.lat}&lon=${BUDY.lon}&src=mf`);
+assert(mf.status === 200 && mf.body.ok && mf.body.days.length === 5, 'src=mf: 200 with 5 days (no probability is fine)', `p=${mf.body.days && mf.body.days[1].p}`);
+const bogus = await callApi(`?lat=${BUDY.lat}&lon=${BUDY.lon}&src=bogus`);
+assert(bogus.status === 400 && bogus.body.error === 'invalid_source', 'unknown src -> 400 invalid_source');
+
 globalThis.fetch = async () => { throw new Error('network down'); };
 const down = await callApi('?lat=10&lon=10', makeEnv({}));
 assert(down.status === 502 && down.body.ok === false && down.body.error === 'upstream', 'rejecting upstream -> 502 upstream, no exception');
