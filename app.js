@@ -55,6 +55,8 @@ const I18N = {
     'accuracy.hint.leaderNow': '🏆 Сейчас лидирует {name}',
     'accuracy.hint.youLeadAll': '🏆 Лидер по точности',
     'accuracy.hint.avgBetter': '📊 Среднее точнее',
+    'accuracy.hint.tieAvg': '🤝 Наравне со средним',
+    'accuracy.hint.avgTie': '🤝 Среднее наравне с {name}',
     'accuracy.hint.avgBetterBy': '📊 Среднее точнее на {n}°',
     'accuracy.hint.leadModels': '🏆 Лидер среди моделей',
     'accuracy.hint.modelBetterRank': '🏆 {name} точнее · вы №{rank} из {total}',
@@ -536,6 +538,8 @@ const I18N = {
     'accuracy.hint.leaderNow': '🏆 Зараз лідирує {name}',
     'accuracy.hint.youLeadAll': '🏆 Лідер за точністю',
     'accuracy.hint.avgBetter': '📊 Середнє точніше',
+    'accuracy.hint.tieAvg': '🤝 Нарівні з середнім',
+    'accuracy.hint.avgTie': '🤝 Середнє нарівні з {name}',
     'accuracy.hint.avgBetterBy': '📊 Середнє точніше на {n}°',
     'accuracy.hint.leadModels': '🏆 Лідер серед моделей',
     'accuracy.hint.modelBetterRank': '🏆 {name} точніше · ви №{rank} з {total}',
@@ -1004,6 +1008,8 @@ const I18N = {
     'accuracy.hint.leaderNow': '🏆 {name} leads now',
     'accuracy.hint.youLeadAll': '🏆 Most accurate',
     'accuracy.hint.avgBetter': '📊 Average is better',
+    'accuracy.hint.tieAvg': '🤝 On par with the average',
+    'accuracy.hint.avgTie': '🤝 Average on par with {name}',
     'accuracy.hint.avgBetterBy': '📊 Average is better by {n}°',
     'accuracy.hint.leadModels': '🏆 Best among models',
     'accuracy.hint.modelBetterRank': '🏆 {name} is better · you’re #{rank} of {total}',
@@ -1471,6 +1477,8 @@ const I18N = {
     'accuracy.hint.leaderNow': '🏆 {name} führt aktuell',
     'accuracy.hint.youLeadAll': '🏆 Am genauesten',
     'accuracy.hint.avgBetter': '📊 Durchschnitt genauer',
+    'accuracy.hint.tieAvg': '🤝 Gleichauf mit dem Durchschnitt',
+    'accuracy.hint.avgTie': '🤝 Durchschnitt gleichauf mit {name}',
     'accuracy.hint.avgBetterBy': '📊 Durchschnitt um {n}° genauer',
     'accuracy.hint.leadModels': '🏆 Bestes Modell',
     'accuracy.hint.modelBetterRank': '🏆 {name} genauer · Sie sind #{rank} von {total}',
@@ -1938,6 +1946,8 @@ const I18N = {
     'accuracy.hint.leaderNow': '🏆 Teraz prowadzi {name}',
     'accuracy.hint.youLeadAll': '🏆 Najdokładniejszy',
     'accuracy.hint.avgBetter': '📊 Średnia dokładniejsza',
+    'accuracy.hint.tieAvg': '🤝 Na równi ze średnią',
+    'accuracy.hint.avgTie': '🤝 Średnia na równi z {name}',
     'accuracy.hint.avgBetterBy': '📊 Średnia dokładniejsza o {n}°',
     'accuracy.hint.leadModels': '🏆 Najlepszy z modeli',
     'accuracy.hint.modelBetterRank': '🏆 {name} dokładniejszy · jesteś #{rank} z {total}',
@@ -2406,6 +2416,8 @@ const I18N = {
     'accuracy.hint.leaderNow': '🏆 Nyní vede {name}',
     'accuracy.hint.youLeadAll': '🏆 Nejpřesnější',
     'accuracy.hint.avgBetter': '📊 Průměr je přesnější',
+    'accuracy.hint.tieAvg': '🤝 Na úrovni průměru',
+    'accuracy.hint.avgTie': '🤝 Průměr na úrovni {name}',
     'accuracy.hint.avgBetterBy': '📊 Průměr je přesnější o {n}°',
     'accuracy.hint.leadModels': '🏆 Nejlepší z modelů',
     'accuracy.hint.modelBetterRank': '🏆 {name} přesnější · jste #{rank} z {total}',
@@ -2874,6 +2886,8 @@ const I18N = {
     'accuracy.hint.leaderNow': '🏆 {name} en tête',
     'accuracy.hint.youLeadAll': '🏆 La plus précise',
     'accuracy.hint.avgBetter': '📊 Moyenne plus précise',
+    'accuracy.hint.tieAvg': '🤝 À égalité avec la moyenne',
+    'accuracy.hint.avgTie': '🤝 Moyenne à égalité avec {name}',
     'accuracy.hint.avgBetterBy': '📊 Moyenne plus précise de {n}°',
     'accuracy.hint.leadModels': '🏆 Meilleur des modèles',
     'accuracy.hint.modelBetterRank': '🏆 {name} plus précis · vous êtes n°{rank} sur {total}',
@@ -3341,6 +3355,8 @@ const I18N = {
     'accuracy.hint.leaderNow': '🏆 In testa ora {name}',
     'accuracy.hint.youLeadAll': '🏆 Più accurata',
     'accuracy.hint.avgBetter': '📊 Media più accurata',
+    'accuracy.hint.tieAvg': '🤝 Alla pari con la media',
+    'accuracy.hint.avgTie': '🤝 Media alla pari con {name}',
     'accuracy.hint.avgBetterBy': '📊 Media più accurata di {n}°',
     'accuracy.hint.leadModels': '🏆 Migliore tra i modelli',
     'accuracy.hint.modelBetterRank': '🏆 {name} più accurato · sei #{rank} su {total}',
@@ -3808,6 +3824,8 @@ const I18N = {
     'accuracy.hint.leaderNow': '🏆 Ahora lidera {name}',
     'accuracy.hint.youLeadAll': '🏆 La más precisa',
     'accuracy.hint.avgBetter': '📊 La media es más precisa',
+    'accuracy.hint.tieAvg': '🤝 A la par con la media',
+    'accuracy.hint.avgTie': '🤝 Media a la par con {name}',
     'accuracy.hint.avgBetterBy': '📊 La media es más precisa por {n}°',
     'accuracy.hint.leadModels': '🏆 La mejor entre los modelos',
     'accuracy.hint.modelBetterRank': '🏆 {name} más preciso · eres el #{rank} de {total}',
@@ -4275,6 +4293,8 @@ const I18N = {
     'accuracy.hint.leaderNow': '🏆 Acum conduce {name}',
     'accuracy.hint.youLeadAll': '🏆 Cea mai precisă',
     'accuracy.hint.avgBetter': '📊 Media este mai precisă',
+    'accuracy.hint.tieAvg': '🤝 La egalitate cu media',
+    'accuracy.hint.avgTie': '🤝 Media la egalitate cu {name}',
     'accuracy.hint.avgBetterBy': '📊 Media este mai precisă cu {n}°',
     'accuracy.hint.leadModels': '🏆 Cel mai bun dintre modele',
     'accuracy.hint.modelBetterRank': '🏆 {name} mai precis · ești #{rank} din {total}',
@@ -4742,6 +4762,8 @@ const I18N = {
     'accuracy.hint.leaderNow': '🏆 Most {name} vezet',
     'accuracy.hint.youLeadAll': '🏆 A legpontosabb',
     'accuracy.hint.avgBetter': '📊 Az átlag pontosabb',
+    'accuracy.hint.tieAvg': '🤝 Fej fej mellett az átlaggal',
+    'accuracy.hint.avgTie': '🤝 Az átlag fej fej mellett: {name}',
     'accuracy.hint.avgBetterBy': '📊 Az átlag {n}°-kal pontosabb',
     'accuracy.hint.leadModels': '🏆 A legjobb modell',
     'accuracy.hint.modelBetterRank': '🏆 {name} pontosabb · Ön #{rank}/{total}',
@@ -5209,6 +5231,8 @@ const I18N = {
     'accuracy.hint.leaderNow': '🏆 Teraz vedie {name}',
     'accuracy.hint.youLeadAll': '🏆 Najpresnejší',
     'accuracy.hint.avgBetter': '📊 Priemer je presnejší',
+    'accuracy.hint.tieAvg': '🤝 Na úrovni priemeru',
+    'accuracy.hint.avgTie': '🤝 Priemer na úrovni {name}',
     'accuracy.hint.avgBetterBy': '📊 Priemer je presnejší o {n}°',
     'accuracy.hint.leadModels': '🏆 Najlepší z modelov',
     'accuracy.hint.modelBetterRank': '🏆 {name} presnejší · ste #{rank} z {total}',
@@ -5676,6 +5700,8 @@ const I18N = {
     'accuracy.hint.leaderNow': '🏆 Agora lidera {name}',
     'accuracy.hint.youLeadAll': '🏆 A mais precisa',
     'accuracy.hint.avgBetter': '📊 A média é mais precisa',
+    'accuracy.hint.tieAvg': '🤝 Empatado com a média',
+    'accuracy.hint.avgTie': '🤝 Média empatada com {name}',
     'accuracy.hint.avgBetterBy': '📊 A média é mais precisa em {n}°',
     'accuracy.hint.leadModels': '🏆 A melhor entre os modelos',
     'accuracy.hint.modelBetterRank': '🏆 {name} mais preciso · é o #{rank} de {total}',
@@ -6143,6 +6169,8 @@ const I18N = {
     'accuracy.hint.leaderNow': '🏆 {name} leidt nu',
     'accuracy.hint.youLeadAll': '🏆 Nauwkeurigst',
     'accuracy.hint.avgBetter': '📊 Gemiddelde nauwkeuriger',
+    'accuracy.hint.tieAvg': '🤝 Gelijk met het gemiddelde',
+    'accuracy.hint.avgTie': '🤝 Gemiddelde gelijk met {name}',
     'accuracy.hint.avgBetterBy': '📊 Gemiddelde {n}° nauwkeuriger',
     'accuracy.hint.leadModels': '🏆 Beste van de modellen',
     'accuracy.hint.modelBetterRank': '🏆 {name} nauwkeuriger · je bent #{rank} van {total}',
@@ -6610,6 +6638,8 @@ const I18N = {
     'accuracy.hint.leaderNow': '🏆 Şu an {name} önde',
     'accuracy.hint.youLeadAll': '🏆 En doğru',
     'accuracy.hint.avgBetter': '📊 Ortalama daha doğru',
+    'accuracy.hint.tieAvg': '🤝 Ortalamayla başa baş',
+    'accuracy.hint.avgTie': '🤝 Ortalama {name} ile başa baş',
     'accuracy.hint.avgBetterBy': '📊 Ortalama {n}° daha doğru',
     'accuracy.hint.leadModels': '🏆 Modeller arasında en iyi',
     'accuracy.hint.modelBetterRank': '🏆 {name} daha doğru · {total} içinde #{rank}',
@@ -7077,6 +7107,8 @@ const I18N = {
     'accuracy.hint.leaderNow': '🏆 Τώρα προηγείται {name}',
     'accuracy.hint.youLeadAll': '🏆 Πιο ακριβές',
     'accuracy.hint.avgBetter': '📊 Ο μέσος όρος είναι πιο ακριβής',
+    'accuracy.hint.tieAvg': '🤝 Ισάξιο με τον μέσο όρο',
+    'accuracy.hint.avgTie': '🤝 Μέσος όρος ισάξιος με {name}',
     'accuracy.hint.avgBetterBy': '📊 Ο μέσος όρος πιο ακριβής κατά {n}°',
     'accuracy.hint.leadModels': '🏆 Το καλύτερο μοντέλο',
     'accuracy.hint.modelBetterRank': '🏆 {name} πιο ακριβές · είστε #{rank} από {total}',
@@ -10399,7 +10431,7 @@ function maybeAdviseBetterSource() {
     if (src.id === 'avg') continue;
     const s = accState.stats[src.id];
     if (!s) continue;
-    const score = accuracyComposite(s);
+    const score = accuracyRankScore(s);
     if (score == null) continue;
     rows.push({ src, score });
   }
@@ -10409,9 +10441,10 @@ function maybeAdviseBetterSource() {
   const cur = (typeof currentSourceId === 'string') ? currentSourceId : 'avg';
 
   // Если AVG выбран — проверяем что AVG лидер; если конкретная модель — что она #1
-  const avgScore = accState.stats.avg ? accuracyComposite(accState.stats.avg) : null;
+  // v1.67.1: advise a model only when it beats AVG by more than a tie.
+  const avgScore = accState.stats.avg ? accuracyRankScore(accState.stats.avg) : null;
   if (cur === 'avg') {
-    if (avgScore != null && avgScore <= top.score + 0.05) return; // AVG ок
+    if (avgScore != null && avgScore - top.score < ACCURACY_TIE) return; // AVG ок
   } else {
     const curIdx = rows.findIndex(r => r.src.id === cur);
     if (curIdx === 0) return; // выбранная модель уже #1
@@ -10548,7 +10581,7 @@ function renderHeroAccuracyHint() {
     if (src.id === 'avg') continue;
     const s = accState.stats[src.id];
     if (!s) continue;
-    const score = accuracyComposite(s);
+    const score = accuracyRankScore(s);
     if (score == null) continue;
     rows.push({ src, s, score });
   }
@@ -10557,7 +10590,7 @@ function renderHeroAccuracyHint() {
   const topName = top ? (top.src.shortName || top.src.name) : null;
 
   const avgS = accState.stats.avg;
-  const avgScore = avgS ? accuracyComposite(avgS) : null;
+  const avgScore = avgS ? accuracyRankScore(avgS) : null;
   const cur = (typeof currentSourceId === 'string') ? currentSourceId : 'avg';
 
   // Совсем нет данных (ни моделей, ни AVG) — скрываем
@@ -10573,7 +10606,11 @@ function renderHeroAccuracyHint() {
     // AVG почти всегда математически точнее любой отдельной модели (закон
     // больших чисел снижает дисперсию). Если у AVG composite-score ≤ топа
     // моделей — он самый точный. Иначе кто-то его обогнал.
-    if (avgScore == null || avgScore <= top.score + 0.05) {
+    // v1.67.1: no head start for AVG (was top.score + 0.05); a near tie
+    // either way is named as one, as it is for a selected model below.
+    if (avgScore != null && top && Math.abs(avgScore - top.score) < ACCURACY_TIE) {
+      txt = t('accuracy.hint.avgTie', { name: topName });
+    } else if (avgScore == null || !top || avgScore < top.score) {
       txt = t('accuracy.hint.avgBest');
       cls = 'hap-best';
     } else {
@@ -10594,12 +10631,17 @@ function renderHeroAccuracyHint() {
       }
     } else {
       const rank = rows.indexOf(curRow) + 1;
-      if (rank === 1 && (avgScore == null || curRow.score <= avgScore)) {
+      // v1.67.1: within ACCURACY_TIE of AVG, either way, it is a tie.
+      const tieWithAvg = avgScore != null && Math.abs(curRow.score - avgScore) < ACCURACY_TIE;
+      if (rank === 1 && tieWithAvg) {
+        txt = t('accuracy.hint.tieAvg');
+      } else if (rank === 1 && (avgScore == null || curRow.score <= avgScore)) {
         txt = t('accuracy.hint.youLeadAll');
         cls = 'hap-best';
       } else if (avgScore != null && avgScore < curRow.score) {
         const diff = curRow.score - avgScore;
-        txt = diff < 0.1 ? t('accuracy.hint.avgBetter') : t('accuracy.hint.avgBetterBy', { n: diff.toFixed(1) });
+        txt = tieWithAvg ? t('accuracy.hint.tieAvg')
+          : diff < 0.1 ? t('accuracy.hint.avgBetter') : t('accuracy.hint.avgBetterBy', { n: diff.toFixed(1) });
       } else if (rank === 1) {
         txt = t('accuracy.hint.leadModels');
         cls = 'hap-best';
@@ -13158,7 +13200,7 @@ function bestAccuracySourceId() {
     if (src.id === 'avg') continue;
     const s = state.stats[src.id];
     if (!s) continue;
-    const score = accuracyComposite(s);
+    const score = accuracyRankScore(s);
     if (score == null) continue;
     if (score < bestScore) { bestScore = score; bestId = src.id; }
   }
@@ -13782,17 +13824,18 @@ const ACCURACY_TARGET_SAMPLES = 7;
 //   occMiss 0–100% → /12.5 → 0–8   (типичные 15–50% промахов → 1.2–4.0)
 //   amtMAE  кап на 6 мм → /2 → 0–3 (защита от пары экстремальных ливней)
 // null — если ground-truth замеров по осадкам ещё нет.
-function precipScoreOf(s) {
+// exact (v1.67.1): no rounding, for rankings (see accuracyRankScore).
+function precipScoreOf(s, exact = false) {
   if (!s) return null;
   const hasOcc = typeof s.precipOccMiss === 'number';
   const hasAmt = typeof s.precipAmtMAE === 'number';
   if (!hasOcc && !hasAmt) return null;
   const occPart = hasOcc ? s.precipOccMiss / 12.5 : 0;
   const amtPart = hasAmt ? Math.min(s.precipAmtMAE, 6) / 2 : 0;
-  return Math.round((occPart + amtPart) * 100) / 100;
+  return exact ? occPart + amtPart : Math.round((occPart + amtPart) * 100) / 100;
 }
 
-function accuracyComposite(s) {
+function accuracyComposite(s, exact = false) {
   if (!s) return null;
   const parts = [];
   if (typeof s.tempMaxMAE === 'number') parts.push(s.tempMaxMAE);
@@ -13801,12 +13844,29 @@ function accuracyComposite(s) {
   // Legacy probability-MAE (циклическая метрика «прогноз vs прокси ансамбля»)
   // остаётся только как fallback, пока нет ground truth — например, в
   // офлайн-режиме без серверной синхронизации.
-  const ps = precipScoreOf(s);
+  const ps = precipScoreOf(s, exact);
   if (ps != null) parts.push(ps);
   else if (typeof s.precipMAE === 'number') parts.push(s.precipMAE / 10);
   if (parts.length === 0) return null;
   return parts.reduce((a, b) => a + b, 0);
 }
+
+// Fair score for every ranking the user sees (table, hero hint, advice toast,
+// best-source mark), v1.67.1. It differs from accuracyComposite in two ways:
+//   * the parts are not rounded to 0.1 before they are compared, so a real
+//     lead of a few hundredths is not erased;
+//   * temperature counts only days with an observed (archive) actual once
+//     there are enough of them: for the last ~2 days the actual is the
+//     ensemble's own day-0 forecast, which favoured AVG against itself.
+// Smart and AVG weights and the bias correction keep using the plain stats,
+// so the forecast itself does not change.
+function accuracyRankScore(s) {
+  if (!s) return null;
+  return s.rank ? accuracyComposite(s.rank, true) : accuracyComposite(s);
+}
+// Two scores closer than this are a tie (about 1% of a typical score of 4),
+// the same for AVG and for any model (v1.67.1).
+const ACCURACY_TIE = 0.05;
 
 // Качество: 0 (отлично) … 3 (слабо). Пороги по композитному скору.
 function accuracyQuality(score, minScore, maxScore) {
@@ -13892,14 +13952,14 @@ function renderAccuracy() {
     if (src.id === 'avg') continue;
     const s = state.stats[src.id];
     if (!s) continue;
-    const score = accuracyComposite(s);
+    const score = accuracyRankScore(s);
     if (score == null) continue;
     rows.push({ src, s, score });
   }
   // avg в конец отдельной строкой (если есть данные)
   const avgSrc = SOURCES.find(s => s.id === 'avg');
   const avgS = state.stats.avg;
-  const avgScore = avgS ? accuracyComposite(avgS) : null;
+  const avgScore = avgS ? accuracyRankScore(avgS) : null;
 
   // Сортировка по композитному скору (меньше — точнее)
   rows.sort((a, b) => a.score - b.score);
@@ -13929,14 +13989,16 @@ function renderAccuracy() {
   }
   // Fallback на legacy-шкалу (precipMAE/10 сопоставима со скором) — только
   // пока ground truth не накопился (например, офлайн без серверной sync).
+  // v1.67.1: the best cell per variable is found on the unrounded rank values.
   const precipMetric = (s) => {
-    const ps = precipScoreOf(s);
+    const r = s.rank || s;
+    const ps = precipScoreOf(r, true);
     if (ps != null) return ps;
-    return (typeof s.precipMAE === 'number') ? s.precipMAE / 10 : null;
+    return (typeof r.precipMAE === 'number') ? r.precipMAE / 10 : null;
   };
   const bestByVar = {
-    tempMax: bestBy(s => s.tempMaxMAE),
-    tempMin: bestBy(s => s.tempMinMAE),
+    tempMax: bestBy(s => (s.rank || s).tempMaxMAE),
+    tempMin: bestBy(s => (s.rank || s).tempMinMAE),
     precip:  bestBy(precipMetric)
   };
   // v1.42.0: общий «победитель композитного скора» — может быть avg, может быть модель.
@@ -16285,17 +16347,26 @@ function getWetShowThreshold() {
   return (WET_CAL && WET_CAL.active && typeof WET_CAL.t === 'number') ? WET_CAL.t : WET_SHOW_DEFAULT;
 }
 
+// v1.67.1: from this many observed (archive) days on, ranking temperature
+// ignores the proxy actuals of the last days (see accuracyRankScore).
+const ACCURACY_RANK_MIN_ARCHIVE = 7;
+
 function computeAccuracyStats(records) {
   const acc = {};
   let sampleSize = 0;
   let groundTruthSamples = 0; // v1.37: сколько записей с реальным actual из archive
   if (!Array.isArray(records)) return { stats: acc, sampleSize: 0, groundTruthSamples: 0 };
 
+  // v1.67.1: ranking temperature uses observed (archive) days only, once
+  // there are enough of them, for all sources alike (see accuracyRankScore).
+  const archiveDays = records.filter(r => r && r.actual && r.predictions && r.actualSource === 'archive').length;
+  const rankArchiveOnly = archiveDays >= ACCURACY_RANK_MIN_ARCHIVE;
   for (const rec of records) {
     if (!rec.actual || !rec.predictions) continue;
     sampleSize++;
     const isArchive = rec.actualSource === 'archive';
     if (isArchive) groundTruthSamples++;
+    const forRank = isArchive || !rankArchiveOnly;
     // ground truth по осадкам: реальная суточная сумма из archive
     const actSum = (isArchive && typeof rec.actual.precipSum === 'number') ? rec.actual.precipSum : null;
     for (const srcId of Object.keys(rec.predictions)) {
@@ -16306,17 +16377,20 @@ function computeAccuracyStats(records) {
           tempMaxSum: 0, tempMinSum: 0, precipSum: 0,
           nTempMax: 0, nTempMin: 0, nPrecip: 0,
           tempMaxBiasSum: 0, tempMinBiasSum: 0, precipBiasSum: 0,
-          occHits: 0, occMisses: 0, occFalse: 0, amtSum: 0, nAmt: 0
+          occHits: 0, occMisses: 0, occFalse: 0, amtSum: 0, nAmt: 0,
+          rankMaxSum: 0, rankMinSum: 0, nRankMax: 0, nRankMin: 0
         };
       }
       const s = acc[srcId];
       if (typeof pred.tempMax === 'number' && typeof rec.actual.tempMax === 'number') {
         const diff = pred.tempMax - rec.actual.tempMax;
         s.tempMaxSum += Math.abs(diff); s.tempMaxBiasSum += diff; s.nTempMax++;
+        if (forRank) { s.rankMaxSum += Math.abs(diff); s.nRankMax++; }
       }
       if (typeof pred.tempMin === 'number' && typeof rec.actual.tempMin === 'number') {
         const diff = pred.tempMin - rec.actual.tempMin;
         s.tempMinSum += Math.abs(diff); s.tempMinBiasSum += diff; s.nTempMin++;
+        if (forRank) { s.rankMinSum += Math.abs(diff); s.nRankMin++; }
       }
       if (typeof pred.precip === 'number' && typeof rec.actual.precip === 'number') {
         const diff = pred.precip - rec.actual.precip;
@@ -16353,7 +16427,15 @@ function computeAccuracyStats(records) {
       nPrecipGt: s.nAmt,
       precipOccEvents: occEvents,
       n: Math.max(s.nTempMax, s.nTempMin, s.nPrecip),
-      nTempMax: s.nTempMax, nTempMin: s.nTempMin, nPrecip: s.nPrecip
+      nTempMax: s.nTempMax, nTempMin: s.nTempMin, nPrecip: s.nPrecip,
+      // v1.67.1: unrounded parts for accuracyRankScore (rankings only).
+      rank: {
+        tempMaxMAE: s.nRankMax > 0 ? s.rankMaxSum / s.nRankMax : null,
+        tempMinMAE: s.nRankMin > 0 ? s.rankMinSum / s.nRankMin : null,
+        precipMAE: s.nPrecip > 0 ? s.precipSum / s.nPrecip : null,
+        precipOccMiss: occEvents > 0 ? (1 - s.occHits / occEvents) * 100 : null,
+        precipAmtMAE: s.nAmt > 0 ? s.amtSum / s.nAmt : null
+      }
     };
   }
   return { stats: out, sampleSize, groundTruthSamples };
