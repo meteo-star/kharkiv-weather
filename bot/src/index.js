@@ -1064,6 +1064,44 @@ async function handleApi(url, request, env, ctx) {
     return withCors(jsonResp(data, status), origin);
   }
 
+  // GET /api/station?lat=&lon= (v1.70.0): the station correction for a point,
+  // for the site's Smart (the bot applies it itself, see fetchWeather).
+  // correction is null when the point is farther than STATION_MAX_KM or there
+  // is no fresh report. obsLocal is Kyiv time: every point that gets a
+  // correction lies within 50 km of Kharkiv.
+  if (path === '/api/station' && request.method === 'GET') {
+    const lat = parseFloat(url.searchParams.get('lat'));
+    const lon = parseFloat(url.searchParams.get('lon'));
+    if (!weatherNowValidCoords(lat, lon)) {
+      return withCors(jsonResp({ ok: false, error: 'invalid_coords' }, 400), origin);
+    }
+    const distKm = stationDistanceKm(lat, lon);
+    let corr = null;
+    if (stationDistanceFactor(distKm) > 0) {
+      const [smartCfg, data] = await Promise.all([getSmartConfig(env, lat, lon), getStationData()]);
+      corr = getStationCorrection(lat, lon, smartCfg, data);
+    }
+    const r2 = (v) => Math.round(v * 100) / 100;
+    return withCors(jsonResp({
+      ok: true,
+      station: { id: STATION.id, name: STATION.name, lat: STATION.lat, lon: STATION.lon },
+      distKm: weatherNowRound1(distKm),
+      decayHours: STATION_DECAY_H,
+      horizonHours: STATION_HORIZON_H,
+      correction: corr ? {
+        delta: r2(corr.delta),
+        raw: r2(corr.raw),
+        factor: r2(corr.factor),
+        obsTime: new Date(corr.obsMs).toISOString(),
+        obsLocal: stationKyivLocal(corr.obsMs),
+        obsT: corr.obsT,
+        fcT: weatherNowRound1(corr.fcT)
+      } : null,
+      credit: STATION_CREDIT,
+      at: Date.now()
+    }), origin);
+  }
+
   if (path === '/api/accuracy' && request.method === 'GET') {
     const lat = parseFloat(url.searchParams.get('lat'));
     const lon = parseFloat(url.searchParams.get('lon'));
@@ -2196,7 +2234,28 @@ async function getEnsembleProbMap(lat, lon) {
 }
 
 // v1.54.0: + env — для smart-источника достаём per-variable веса из KV.
+// v1.70.0: the 'smart' source gets the station correction on top (see
+// STATION CORRECTION below); every other source is returned as it comes.
 async function fetchWeather(lat, lon, sub = null, env = null) {
+  const smart = !!(env && sub && sub.source === 'smart');
+  const near = smart && stationDistanceFactor(stationDistanceKm(lat, lon)) > 0;
+  // The station's report and forecast load in parallel with the forecast itself.
+  const stationP = near ? getStationData().catch(() => null) : null;
+  const fc = await fetchWeatherBase(lat, lon, sub, env);
+  if (!fc || !stationP) return fc;
+  try {
+    const data = await stationP;
+    if (data) {
+      const smartCfg = await getSmartConfig(env, lat, lon);
+      applyStationCorrection(fc, getStationCorrection(lat, lon, smartCfg, data));
+    }
+  } catch (e) {
+    console.error('station correction:', e);
+  }
+  return fc;
+}
+
+async function fetchWeatherBase(lat, lon, sub = null, env = null) {
   // Если подписка задала конкретный источник — используем только эту модель.
   // Если 'avg' / null / неизвестный — используем все 8 и считаем AVG.
   const wantedSource = (sub && sub.source) || 'avg';
@@ -3176,6 +3235,233 @@ function sleep(ms) {
 }
 
 // ============================================================
+// STATION CORRECTION (v1.70.0)
+// ============================================================
+// On the morning of 16.12.2026 every model was 3-4 °C too cold at Kharkiv
+// (low cloud the models did not have), while the thermometer of the WMO
+// station 34300 Kharkiv showed the truth. This block takes the station's
+// latest SYNOP report (ogimet.com: every 3 h, about 1 h late), compares it
+// with the Smart forecast for the same hour AT THE STATION, and shifts the
+// Smart temperatures of the following hours by that difference, fading out:
+//   w(k) = exp(-(k / 6)^2), k = hours after the report, 0 after 12 h.
+// Backtest 01.11-16.12.2026 (363 reports, scripts/backtest-station.mjs):
+// 3 h after a report the error drops by 20-32 %, after 6 h by 5-10 %, after
+// 9 h the gain is gone, and the weight follows that. Subtracting a constant
+// "city warmth" made the result worse, so there is none.
+// Points within 25 km of the station get the full shift, then less and less
+// up to 50 km; farther points get nothing. The difference is taken against
+// the Smart of the asking point's own config (same weights and member
+// debias), so the debias Smart already applies is not counted twice.
+// A day's max/min moves by as much as the corrected hours move the day's
+// hourly max/min. Hours before the report are left as they are.
+// Only the 'smart' source is corrected: the models and 'avg' stay raw.
+
+const STATION = { id: '34300', name: 'Kharkiv', lat: 49.9278, lon: 36.2822 };
+const STATION_FULL_KM = 25;
+const STATION_MAX_KM = 50;
+const STATION_DECAY_H = 6;
+const STATION_HORIZON_H = 12;
+const STATION_MAX_AGE_H = 6;      // an older report corrects nothing
+const STATION_MAX_DELTA = 8;      // a larger gap is treated as a bad report
+const STATION_TTL_MS = 20 * 60 * 1000;
+const STATION_FAIL_TTL_MS = 5 * 60 * 1000;
+const STATION_TIMEOUT_MS = 4000;
+const STATION_CREDIT = 'SYNOP 34300 via ogimet.com';
+let _stationCache = null; // { ts, ttl, promise }
+
+function stationDistanceKm(lat, lon) {
+  if (typeof lat !== 'number' || typeof lon !== 'number') return Infinity;
+  const rad = Math.PI / 180;
+  const dLat = (lat - STATION.lat) * rad;
+  const dLon = (lon - STATION.lon) * rad;
+  const a = Math.sin(dLat / 2) ** 2
+    + Math.cos(lat * rad) * Math.cos(STATION.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+function stationDistanceFactor(km) {
+  if (!(km >= 0) || km > STATION_MAX_KM) return 0;
+  if (km <= STATION_FULL_KM) return 1;
+  return (STATION_MAX_KM - km) / (STATION_MAX_KM - STATION_FULL_KM);
+}
+
+// Share of the station's difference kept k hours after the report.
+function stationWeight(k) {
+  if (!(k >= 0) || k > STATION_HORIZON_H) return 0;
+  return Math.exp(-((k / STATION_DECAY_H) ** 2));
+}
+
+// ogimet getsynop lines look like
+//   34300,2026,12,16,06,00,AAXX 16061 34300 43960 7//00 11063 21074 ... 333 21088==
+// Section 1 starts after AAXX YYGGi IIiii iRiXhVV Nddff; its group 1sTTT is the
+// air temperature in tenths (s = 1: below zero). Returns the newest report
+// that has one: { ms, t } or null.
+function parseSynopLatest(text, stationId) {
+  let best = null;
+  for (const line of String(text || '').split('\n')) {
+    const p = line.trim().split(',');
+    if (p.length < 7 || p[0] !== stationId) continue;
+    const [y, mo, d, h, mi] = p.slice(1, 6).map(Number);
+    if (![y, mo, d, h, mi].every(Number.isFinite)) continue;
+    const ms = Date.UTC(y, mo - 1, d, h, mi);
+    const toks = p.slice(6).join(',').replace(/=+\s*$/, '').trim().split(/\s+/);
+    const a = toks.indexOf('AAXX');
+    if (a < 0 || toks[a + 2] !== stationId) continue;
+    let t = null;
+    for (let i = a + 5; i < toks.length; i++) {
+      const g = toks[i];
+      if (g === '333' || g === 'NIL') break;
+      if (/^1[01]\d{3}$/.test(g)) {
+        t = (g[1] === '1' ? -1 : 1) * Number(g.slice(2)) / 10;
+        break;
+      }
+    }
+    if (t == null || t < -60 || t > 60) continue;
+    if (!best || ms > best.ms) best = { ms, t };
+  }
+  return best;
+}
+
+// "2026-12-16T08:00": the report's hour on the Kyiv wall clock.
+function stationKyivLocal(ms) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(new Date(ms));
+  const v = (type) => (parts.find(p => p.type === type) || {}).value;
+  return `${v('year')}-${v('month')}-${v('day')}T${v('hour')}:${v('minute')}`;
+}
+
+function ogimetStamp(ms) {
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}${p(d.getUTCHours())}${p(d.getUTCMinutes())}`;
+}
+
+async function stationFetch(url) {
+  // The edge cache keeps one copy for 10 minutes, so all isolates together
+  // ask ogimet and Open-Meteo for this at most about 6 times an hour.
+  return fetch(url, {
+    cf: { cacheTtl: 600, cacheEverything: true },
+    signal: AbortSignal.timeout(STATION_TIMEOUT_MS)
+  });
+}
+
+// The latest report of the last 9 hours. The window ends on a 10-minute
+// step, so the URL (the cache key) stays the same for 10 minutes.
+async function fetchStationObs(now) {
+  const end = Math.floor(now / 600000) * 600000;
+  const url = `https://www.ogimet.com/cgi-bin/getsynop?block=${STATION.id}`
+    + `&begin=${ogimetStamp(end - 9 * 3600000)}&end=${ogimetStamp(end)}`;
+  const r = await stationFetch(url);
+  if (!r.ok) return null;
+  return parseSynopLatest(await r.text(), STATION.id);
+}
+
+// Hourly temperature of each Smart member at the station, in UTC, from
+// yesterday on (a report from before midnight still finds its hour).
+async function fetchStationMembers() {
+  const params = new URLSearchParams({
+    latitude: String(STATION.lat),
+    longitude: String(STATION.lon),
+    hourly: 'temperature_2m',
+    models: WEATHER_MODELS.join(','),
+    timezone: 'GMT',
+    past_days: '1',
+    forecast_days: '1'
+  });
+  const r = await stationFetch(`https://api.open-meteo.com/v1/forecast?${params}`);
+  if (!r.ok) return null;
+  const data = await r.json();
+  return (data && data.hourly && Array.isArray(data.hourly.time)) ? data.hourly : null;
+}
+
+// { obs: { ms, t }, members } or null, cached per isolate. Never throws.
+async function getStationData() {
+  const now = Date.now();
+  if (_stationCache && now - _stationCache.ts < _stationCache.ttl) return _stationCache.promise;
+  const promise = (async () => {
+    try {
+      const [obs, members] = await Promise.all([fetchStationObs(now), fetchStationMembers()]);
+      if (!obs || !members) return null;
+      if (now - obs.ms > STATION_MAX_AGE_H * 3600000) return null;
+      return { obs, members };
+    } catch (e) {
+      console.error('station data:', e);
+      return null;
+    }
+  })();
+  _stationCache = { ts: now, ttl: STATION_TTL_MS, promise };
+  promise.then(v => {
+    if (!v && _stationCache && _stationCache.promise === promise) _stationCache.ttl = STATION_FAIL_TTL_MS;
+  });
+  return promise;
+}
+
+// The shift for one point: { delta, raw, factor, distKm, obsMs, obsT, fcT }
+// or null when the point is too far, the report too old or suspicious.
+function getStationCorrection(lat, lon, smartCfg, data, now = Date.now()) {
+  if (!data || !data.obs || !data.members) return null;
+  const distKm = stationDistanceKm(lat, lon);
+  const factor = stationDistanceFactor(distKm);
+  if (factor <= 0) return null;
+  const { obs, members } = data;
+  if (now - obs.ms > STATION_MAX_AGE_H * 3600000) return null;
+  const iso = new Date(obs.ms).toISOString().slice(0, 16);
+  const i = members.time.indexOf(iso);
+  if (i < 0) return null;
+  const one = { time: [iso] };
+  for (const m of WEATHER_MODELS) {
+    const v = members[`temperature_2m_${m}`]?.[i];
+    one[`temperature_2m_${m}`] = [(typeof v === 'number' && Number.isFinite(v)) ? v : null];
+  }
+  const fcT = averageHourlyMultiModel(one, WEATHER_MODELS, smartCfg).temperature_2m?.[0];
+  if (typeof fcT !== 'number' || !Number.isFinite(fcT)) return null;
+  const raw = obs.t - fcT;
+  if (Math.abs(raw) > STATION_MAX_DELTA) return null;
+  return { delta: raw * factor, raw, factor, distKm, obsMs: obs.ms, obsT: obs.t, fcT };
+}
+
+// Shifts fc.hourly temperature_2m and apparent_temperature from the report's
+// hour on, then moves each day's max/min by the change of its hourly max/min.
+// Works on the fetchWeather result in place and returns it.
+function applyStationCorrection(fc, corr) {
+  const h = fc && fc.hourly;
+  if (!corr || !h || !Array.isArray(h.time) || !Array.isArray(h.temperature_2m)) return fc;
+  const offMs = ((typeof fc.utcOffsetSec === 'number') ? fc.utcOffsetSec : 0) * 1000;
+  const temps = h.temperature_2m;
+  const feels = Array.isArray(h.apparent_temperature) ? h.apparent_temperature : null;
+  const before = temps.slice();
+  let moved = false;
+  for (let i = 0; i < h.time.length; i++) {
+    const k = (Date.parse(`${h.time[i]}Z`) - offMs - corr.obsMs) / 3600000;
+    const w = stationWeight(k);
+    if (w <= 0) continue;
+    const s = corr.delta * w;
+    if (typeof temps[i] === 'number') { temps[i] += s; moved = true; }
+    if (feels && typeof feels[i] === 'number') feels[i] += s;
+  }
+  if (!moved) return fc;
+  const d = fc.daily;
+  if (d && Array.isArray(d.time)) {
+    for (let k = 0; k < d.time.length; k++) {
+      let bMax = -Infinity, bMin = Infinity, aMax = -Infinity, aMin = Infinity;
+      for (let i = 0; i < h.time.length; i++) {
+        if (!String(h.time[i]).startsWith(d.time[k])) continue;
+        if (typeof before[i] !== 'number' || typeof temps[i] !== 'number') continue;
+        bMax = Math.max(bMax, before[i]); bMin = Math.min(bMin, before[i]);
+        aMax = Math.max(aMax, temps[i]); aMin = Math.min(aMin, temps[i]);
+      }
+      if (!Number.isFinite(bMax)) continue;
+      if (Array.isArray(d.temperature_2m_max) && typeof d.temperature_2m_max[k] === 'number') d.temperature_2m_max[k] += aMax - bMax;
+      if (Array.isArray(d.temperature_2m_min) && typeof d.temperature_2m_min[k] === 'number') d.temperature_2m_min[k] += aMin - bMin;
+    }
+  }
+  fc.station = { id: STATION.id, delta: corr.delta, obsMs: corr.obsMs, obsT: corr.obsT };
+  return fc;
+}
+
+// ============================================================
 // RPC ENTRY POINT: WeatherNow (v1.65.0)
 // ============================================================
 // Named entry point for other Workers of the same Cloudflare account,
@@ -3425,7 +3711,14 @@ async function weatherWidgetCompute(env, ctx, lat, lon, source = 'smart') {
     now,
     hours,
     days,
-    credit: WEATHER_NOW_CREDIT,
+    // v1.70.0: the station correction that went into the hours, if any.
+    station: fc.station ? {
+      id: fc.station.id,
+      delta: weatherNowRound1(fc.station.delta),
+      obsTime: new Date(fc.station.obsMs).toISOString(),
+      obsT: fc.station.obsT
+    } : null,
+    credit: fc.station ? `${WEATHER_NOW_CREDIT}; ${STATION_CREDIT}` : WEATHER_NOW_CREDIT,
     at: Date.now()
   };
 }
