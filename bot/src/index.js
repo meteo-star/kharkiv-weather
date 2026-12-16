@@ -1740,8 +1740,21 @@ function weightedMedianWorker(pairs) {
   return sorted[sorted.length - 1].v;
 }
 
-// Smart-день из дневных полей byModel: температуры — взвешенные per-variable
-// с дебиазом членов, мм — взвешенная медиана, prob — взвешенный mean.
+// v1.71.0: weighted mean for the Smart DAILY precipitation sum (mirror of
+// weightedMean in app.js). Backtest on all stored accuracy cells (204 days,
+// 100 wet, walk-forward weights): the weighted median missed 26 of 100 wet
+// days and underestimated wet days by 2.1 mm; the weighted mean missed 10 and
+// underestimated by 1.5 mm, with the same MAE and a lower RMSE. Hourly mm
+// stays a weighted median (a single model's shower is not smeared over hours).
+function weightedMeanWorker(pairs) {
+  if (!pairs || pairs.length === 0) return null;
+  const total = pairs.reduce((s, p) => s + p.w, 0);
+  if (total <= 0) return pairs.reduce((s, p) => s + p.v, 0) / pairs.length;
+  return pairs.reduce((s, p) => s + p.v * p.w, 0) / total;
+}
+
+// Smart day from the daily byModel fields: temperatures are per-variable weighted
+// means of debiased members, mm a weighted mean (v1.71.0), prob a weighted mean.
 function computeSmartDayWorker(byModel, stats, offset) {
   const ids = Object.keys(byModel).filter(k => k !== 'avg' && k !== 'smart');
   if (ids.length === 0) return null;
@@ -1774,11 +1787,11 @@ function computeSmartDayWorker(byModel, stats, offset) {
   }
   if (wMaxSum === 0 && wMinSum === 0) return null;
   const r1 = (x) => Math.round(x * 10) / 10;
-  const med = weightedMedianWorker(mmPairs);
+  const mm = weightedMeanWorker(mmPairs);
   return {
     tempMax: wMaxSum > 0 ? r1(sMax / wMaxSum) : null,
     tempMin: wMinSum > 0 ? r1(sMin / wMinSum) : null,
-    precipSum: med != null ? r1(med) : null,
+    precipSum: mm != null ? r1(mm) : null,
     precipProb: wProbSum > 0 ? Math.round(sProb / wProbSum) : null
   };
 }
@@ -2418,7 +2431,8 @@ function averageHourlyMultiModel(hourly, models, smartCfg = null) {
 
 // v1.54.0: smartCfg — per-variable обработка для источника 'smart':
 //   temperature_2m_max/min — взвешенный mean (maxW/minW) с дебиазом (biasMax/biasMin);
-//   precipitation_sum — взвешенная МЕДИАНА (precW) вместо консервативного max.
+//   precipitation_sum: weighted mean (precW) instead of the conservative max
+//   (v1.71.0: was a weighted median, see weightedMeanWorker for the backtest).
 function averageDailyMultiModel(daily, models, smartCfg = null) {
   const time = daily.time || [];
   const result = { time };
@@ -2426,7 +2440,7 @@ function averageDailyMultiModel(daily, models, smartCfg = null) {
   const FIELDS = [
     { base: 'temperature_2m_max', aggregate: 'mean', smart: 'tMax' },
     { base: 'temperature_2m_min', aggregate: 'mean', smart: 'tMin' },
-    { base: 'precipitation_sum', aggregate: 'max', smart: 'precMedian' },  // avg: макс среди моделей — консервативно
+    { base: 'precipitation_sum', aggregate: 'max', smart: 'precMean' },  // avg: max over models (conservative)
     { base: 'weather_code', aggregate: 'max' },
     { base: 'sunrise', aggregate: 'first' },
     { base: 'sunset', aggregate: 'first' }
@@ -2455,8 +2469,8 @@ function averageDailyMultiModel(daily, models, smartCfg = null) {
         if (w > 0) { arr[i] = s / w; continue; }
         const nums = vals.filter(v => Number.isFinite(v));
         arr[i] = nums.length ? nums.reduce((a, x) => a + x, 0) / nums.length : null;
-      } else if (smartMode === 'precMedian') {
-        arr[i] = weightedMedianWorker(entries.map(e => ({ v: e.v, w: e.pm ? e.pm.precW : 0 })));
+      } else if (smartMode === 'precMean') {
+        arr[i] = weightedMeanWorker(entries.map(e => ({ v: e.v, w: e.pm ? e.pm.precW : 0 })));
       } else if (aggregate === 'mean') {
         const nums = vals.filter(v => Number.isFinite(v));
         arr[i] = nums.length ? nums.reduce((s, x) => s + x, 0) / nums.length : null;

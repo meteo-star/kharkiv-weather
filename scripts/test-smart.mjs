@@ -2,7 +2,7 @@
 // Извлекает РЕАЛЬНЫЙ код из app.js и bot/src/index.js (без дублирования логики):
 //   1) computeSmartWeights: заострение α=2, shrinkage, медианный вес, uniform-fallback
 //   2) weightedMedian: медиана мм против размазывания ливней
-//   3) computeSmartForecast: дебиаз членов, per-variable веса, медиана precipSum
+//   3) computeSmartForecast: дебиаз членов, per-variable веса, медиана pmm, среднее precipSum (v1.71.0)
 //   4) воркер: smartStatsFromRecords / computeSmartDayWorker — синхронность формул
 //   5) живые данные Worker'а: какие веса Smart даст для Харькова и Південного
 // Запуск: node scripts/test-smart.mjs
@@ -44,7 +44,7 @@ const site = new Function(`
   return {
     setState: (st) => { ACCURACY_STATE = st; },
     computeAccuracyStats, precipScoreOf, accuracyComposite,
-    computeSmartWeights, weightedMedian, computeSmartForecast
+    computeSmartWeights, weightedMedian, weightedMean, computeSmartForecast
   };
 `)();
 
@@ -52,7 +52,7 @@ const site = new Function(`
 const botCode = slice(bot, 'const SMART_ALPHA', '// Обновляет accuracy-records для точки');
 const worker = new Function(`
   ${botCode};
-  return { smartStatsFromRecords, smartWeightsWorker, computeSmartDayWorker, weightedMedianWorker, smartEffBias };
+  return { smartStatsFromRecords, smartWeightsWorker, computeSmartDayWorker, weightedMedianWorker, weightedMeanWorker, smartEffBias };
 `)();
 
 let failed = 0;
@@ -147,7 +147,8 @@ site.setState({ sampleSize: 20, stats: { x: mkStats(), y: mkStats(), z: mkStats(
 const smartRain = site.computeSmartForecast([fcRain, fcD1, fcD2, fcD3], ['x', 'y', 'z', 'q']);
 assert(smartRain[0].hourly[12].pmm === 0, 'медиана pmm: 1 ливень из 4 → 0 мм/ч',
   `pmm=${smartRain[0].hourly[12].pmm}, pmmMax=${smartRain[0].hourly[12].pmmMax}`);
-assert(smartRain[0].precipSum === 0, 'медиана precipSum: 1 ливень из 4 → 0 мм/сутки');
+// v1.71.0: the daily sum is a weighted mean (backtest: the median missed wet days).
+assert(approx(smartRain[0].precipSum, 3), 'среднее precipSum: 1 ливень 12 мм из 4 → 3 мм/сутки', `${smartRain[0].precipSum}мм`);
 assert(smartRain[0].hourly[12].pmmMax === 4, 'pmmMax сохраняет сигнал выброса (для UI)');
 
 // ───────────── 4. Воркер: синхронность формул ─────────────
@@ -180,7 +181,13 @@ const byModel = {
 const sd = worker.computeSmartDayWorker(byModel, wStats, 1);
 assert(sd && sd.tempMax != null && Math.abs(sd.tempMax - 25) < 1,
   'воркер smart-день: tempMax тянется к good (дебиаз+вес)', `tempMax=${sd.tempMax}`);
-assert(sd.precipSum === 3, 'воркер smart-день: precipSum = взвешенная медиана', `${sd.precipSum}мм`);
+const wwP = worker.smartWeightsWorker(wStats, ['good', 'bad', 'mid1', 'mid2'], 'precip');
+const expMm = Math.round(worker.weightedMeanWorker(['good', 'bad', 'mid1', 'mid2'].map(id => ({ v: byModel[id][1].precipSum, w: wwP.get(id) }))) * 10) / 10;
+assert(sd.precipSum === expMm && sd.precipSum > 1 && sd.precipSum < 5, 'воркер smart-день: precipSum = взвешенное среднее', `${sd.precipSum}мм (ожидание ${expMm})`);
+// Site and worker means must be the same function.
+const mmCases = [[{ v: 0, w: 1 }, { v: 8, w: 1 }], [{ v: 2, w: 0.7 }, { v: 0, w: 0.2 }, { v: 6, w: 0.1 }], [{ v: 1, w: 0 }, { v: 3, w: 0 }]];
+assert(mmCases.every(c => approx(site.weightedMean(c), worker.weightedMeanWorker(c))), 'синхронность: weightedMean сайта = weightedMeanWorker бота',
+  mmCases.map(c => site.weightedMean(c)).join(' / '));
 
 // ───────────── 5. Живые данные: какие веса Smart даст сейчас ─────────────
 const API = 'https://meteo-star-bot.stanislav-perec.workers.dev/api/accuracy';

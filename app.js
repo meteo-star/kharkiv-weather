@@ -10750,7 +10750,7 @@ function dayPrecipView(d, isToday) {
   // v1.61.0 (точность Smart): сумма почасовых МЕДИАН систематически занижена —
   // в каждый отдельный час большинство моделей сухие, поэтому медиана часа = 0,
   // хотя за сутки дождь есть почти у всех. Это свойство медианы, а не погоды.
-  // Дневная precipSum считается как медиана СУТОЧНЫХ СУММ и такого провала не
+  // Дневная precipSum считается по СУТОЧНЫМ СУММАМ (v1.71.0: взвешенное среднее) и такого провала не
   // имеет (Smart: сутки 1.2 мм против нуля по всем часам). Поэтому, если дневная
   // сумма заметно больше почасовой, распределяем её по временнóму профилю
   // возможных осадков и берём долю, приходящуюся на остаток дня.
@@ -16662,6 +16662,19 @@ function weightedMedian(pairs) {
   return sorted[sorted.length - 1].v;
 }
 
+// v1.71.0: weighted mean for the Smart DAILY precipitation sum (mirror of
+// weightedMeanWorker in bot/src/index.js, keep both identical). Backtest on
+// all stored accuracy cells (204 days, 100 wet, walk-forward weights): the
+// weighted median missed 26 of 100 wet days and underestimated wet days by
+// 2.1 mm; the weighted mean missed 10 and underestimated by 1.5 mm, with the
+// same MAE and a lower RMSE. Hourly pmm stays a weighted median.
+function weightedMean(pairs) {
+  if (!pairs || pairs.length === 0) return null;
+  const total = pairs.reduce((s, p) => s + p.w, 0);
+  if (total <= 0) return pairs.reduce((s, p) => s + p.v, 0) / pairs.length;
+  return pairs.reduce((s, p) => s + p.v * p.w, 0) / total;
+}
+
 // Сборка Smart-прогноза из распарсенных моделей.
 // Отличия от computeAverageForecast:
 //   1) per-variable веса: Tmax-веса для тёплых часов, Tmin-веса для холодных
@@ -16671,7 +16684,8 @@ function weightedMedian(pairs) {
 //      систематическое смещение модели (vs реальные наблюдения, с shrinkage
 //      и кэпом из effectiveBias) вычитается из её вклада. Осадки не дебиазим:
 //      для мм нет накопленного bias, а prob-bias построен на legacy-прокси;
-//   3) мм-поля (pmm почасовой, precipSum дневной) — взвешенная МЕДИАНА.
+//   3) hourly pmm: weighted median; daily precipSum: weighted mean
+//      (v1.71.0, see weightedMean for the backtest).
 // Display-вызов applyBiasCorrection(copy,'smart') остаётся: пока stats.smart
 // нет — это no-op, а когда Smart накопит собственные замеры — скорректирует
 // остаточное смещение готового продукта (двойного счёта нет: члены дебиазятся
@@ -16680,7 +16694,7 @@ function weightedMedian(pairs) {
 // выровнен по датам, вероятности осадков берутся из долей членов ECMWF ENS
 // (час: ≥0.1 мм; день: max почасовой доли — зеркало precipitation_probability_max),
 // а в день добавляется precipBand {pDay, p10, p50, p90, members} для модалки.
-// Мм-поля (pmm/precipSum) НЕ трогаем — остаются взвешенной медианой моделей.
+// Мм-поля (pmm/precipSum) ансамбль НЕ трогает: они считаются по моделям.
 function computeSmartForecast(forecasts, modelIds, ensemble = null) {
   if (!forecasts || forecasts.length === 0) return [];
   const wMaxMap  = computeSmartWeights(modelIds, 'tempMax');
@@ -16856,7 +16870,7 @@ function computeSmartForecast(forecasts, modelIds, ensemble = null) {
     const sumPairs = items
       .filter(it => typeof it.day.precipSum === 'number')
       .map(it => ({ v: it.day.precipSum, w: it.wPrec }));
-    const precipSumVal = sumPairs.length ? Math.round(weightedMedian(sumPairs) * 10) / 10 : 0;
+    const precipSumVal = sumPairs.length ? Math.round(weightedMean(sumPairs) * 10) / 10 : 0;
 
     // v1.53.0: дневная вероятность из ансамбля — max почасовой доли членов
     // за день (зеркало семантики precipitation_probability_max), плюс полоса

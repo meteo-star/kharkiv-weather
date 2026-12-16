@@ -108,7 +108,8 @@ const avgD = mod.averageDailyMultiModel(mkDaily(), MODELS);
 assert(avgD.precipitation_sum[0] === 8, 'avg daily: precipitation_sum — консервативный max (8)');
 const smD = mod.averageDailyMultiModel(mkDaily(), MODELS, uniformCfg);
 assert(approx(smD.temperature_2m_max[0], 25), 'smart daily: tMax с дебиазом ecmwf → 25', String(smD.temperature_2m_max[0]));
-assert(approx(smD.precipitation_sum[0], 0.4), 'smart daily: медиана сумм → 0.4 (не 8)', String(smD.precipitation_sum[0]));
+// v1.71.0: the daily sum is a weighted mean: (8 + 0.4 × 7) / 8 = 1.35.
+assert(approx(smD.precipitation_sum[0], 1.35), 'smart daily: взвешенное среднее сумм → 1.35 (avg max 8)', String(smD.precipitation_sum[0]));
 
 // ───────────── 2. evaluateRule: ансамблевая вероятность ─────────────
 // Времена в формате Open-Meteo (без Z). ВАЖНО: new Date('YYYY-MM-DDTHH:00')
