@@ -92,7 +92,8 @@ assert(Array.isArray(w.hours) && w.hours.length === 24, 'hours: 24 entries', Str
 assert(Array.isArray(w.days) && w.days.length === 5, 'days: 5 entries', String(w.days && w.days.length));
 assert(w.hours[0].time === w.now.time, 'hours start at the current hour');
 assert(w.days.every(x => /^\d{2}:\d{2}$/.test(x.sunrise || '') && /^\d{2}:\d{2}$/.test(x.sunset || '')), 'days: sunrise/sunset as HH:MM');
-assert(w.credit === 'Open-Meteo.com, CC BY 4.0', 'credit present');
+// v1.70.0: near Kharkiv the station report is credited too.
+assert(typeof w.credit === 'string' && w.credit.startsWith('Open-Meteo.com, CC BY 4.0'), 'credit present');
 
 // ============ 2. Same values as the existing Smart path and WeatherNow ============
 const fc = await mod.fetchWeather(BUDY.lat, BUDY.lon, { source: 'smart' }, env);

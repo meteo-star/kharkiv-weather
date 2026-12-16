@@ -9551,7 +9551,9 @@ function getForecast(sourceId) {
     });
     // v1.35.1: пост-калибровка по накопленному bias.
     // Если у модели есть стабильное смещение vs actual — компенсируем.
-    return applyBiasCorrection(copy, sourceId);
+    const corrected = applyBiasCorrection(copy, sourceId);
+    // v1.70.0: Smart near Kharkiv also follows the station's latest report.
+    return sourceId === 'smart' ? applyStationCorrection(corrected) : corrected;
   }
   // fallback: avg или BASELINE
   const fb = ACTIVE_FORECAST_BY_MODEL.avg || BASELINE;
@@ -16959,6 +16961,84 @@ async function fetchAccuracyFromServer(lat, lon) {
   }
 }
 
+// v1.70.0: station correction, the site's mirror of applyStationCorrection in
+// bot/src/index.js. The bot compares the latest SYNOP report of the WMO
+// station 34300 Kharkiv with Smart at the station and returns the shift for
+// this point (GET /api/station, null farther than 50 km or with no fresh
+// report). Smart hours from the report's hour on move by delta * w(k),
+// w(k) = exp(-(k / 6)^2), k = hours after the report, 0 after 12 h; a day's
+// max/min moves by as much as its hourly max/min moved. Backtest 01.11-16.12.2026:
+// the error 3 h after a report drops by 20-32 %.
+const STATION_DECAY_H = 6;
+const STATION_HORIZON_H = 12;
+let STATION_STATE = null; // { key, delta, obsLocal: 'YYYY-MM-DDTHH:MM' (Kyiv), obsT }
+
+function stationStateKey(lat, lon) {
+  return `${Number(lat).toFixed(2)}_${Number(lon).toFixed(2)}`;
+}
+
+function stationWeight(k) {
+  if (!(k >= 0) || k > STATION_HORIZON_H) return 0;
+  return Math.exp(-((k / STATION_DECAY_H) ** 2));
+}
+
+async function fetchStationFromServer(lat, lon) {
+  const key = stationStateKey(lat, lon);
+  try {
+    const r = await fetch(`${BOT_API_BASE}/api/station?lat=${lat.toFixed(2)}&lon=${lon.toFixed(2)}`);
+    if (!r.ok) return;
+    const data = await r.json();
+    if (!data || !data.ok) return;
+    const c = data.correction;
+    const next = (c && typeof c.delta === 'number' && typeof c.obsLocal === 'string')
+      ? { key, delta: c.delta, obsLocal: c.obsLocal, obsT: c.obsT }
+      : null;
+    if (JSON.stringify(next) === JSON.stringify(STATION_STATE)) return;
+    STATION_STATE = next;
+    // The answer may come for a place the user has already left.
+    if (!currentLocation || stationStateKey(currentLocation.lat, currentLocation.lon) !== key) return;
+    if (currentSourceId === 'smart' && typeof renderAll === 'function') renderAll();
+  } catch (e) {
+    // quietly: without the bot Smart simply stays uncorrected
+  }
+}
+
+// Works on a getForecast copy in place. Hourly t and feels are whole degrees,
+// so a shifted hour is rounded again.
+function applyStationCorrection(forecast) {
+  const st = STATION_STATE;
+  if (!st || !Array.isArray(forecast) || !forecast.length || !currentLocation) return forecast;
+  if (st.key !== stationStateKey(currentLocation.lat, currentLocation.lon)) return forecast;
+  const om = /^(\d{4})-(\d{2})-(\d{2})T(\d{2})/.exec(st.obsLocal);
+  const dm = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(forecast[0].date || '');
+  if (!om || !dm) return forecast;
+  const dayMs = 86400000;
+  const obsDay = Math.round((Date.UTC(+om[1], +om[2] - 1, +om[3]) - Date.UTC(+dm[3], +dm[2] - 1, +dm[1])) / dayMs);
+  const obsAt = obsDay * 24 + Number(om[4]);
+  forecast.forEach((day, di) => {
+    if (!day || !Array.isArray(day.hourly)) return;
+    let bMax = -Infinity, bMin = Infinity, aMax = -Infinity, aMin = Infinity, moved = false;
+    for (const hr of day.hourly) {
+      if (!hr || typeof hr.t !== 'number') continue;
+      const before = hr.t;
+      const w = stationWeight(di * 24 + hr.h - obsAt);
+      if (w > 0) {
+        const s = st.delta * w;
+        hr.t = Math.round(hr.t + s);
+        if (typeof hr.feels === 'number') hr.feels = Math.round(hr.feels + s);
+        if (hr.t !== before) moved = true;
+      }
+      bMax = Math.max(bMax, before); bMin = Math.min(bMin, before);
+      aMax = Math.max(aMax, hr.t); aMin = Math.min(aMin, hr.t);
+    }
+    if (!moved) return;
+    if (typeof day.max === 'number') day.max += aMax - bMax;
+    if (typeof day.min === 'number') day.min += aMin - bMin;
+    day.stationApplied = true;
+  });
+  return forecast;
+}
+
 // Конверсия server-формата (tempMax/tempMin/precipSum/precipProb) в локальный.
 // Локальный формат: { tempMax, tempMin, precip } где precip — probability %.
 function convertServerRecord(sRec) {
@@ -17872,6 +17952,7 @@ async function refreshForecast(force = false) {
       ACCURACY_STATE = computeAccuracyStats(loadAccuracyData(currentLocation.lat, currentLocation.lon).records);
       // Параллельно — публичная сводка с бота (sync между устройствами)
       fetchAccuracyFromServer(currentLocation.lat, currentLocation.lon);
+      fetchStationFromServer(currentLocation.lat, currentLocation.lon); // v1.70.0
     // После первого успешного fetch и обновления ACCURACY_STATE — может,
     // предложим юзеру более точный источник (одноразовый toast за сессию).
     setTimeout(() => { try { maybeAdviseBetterSource(); } catch (_) {} }, 1500);
@@ -18015,6 +18096,7 @@ async function refreshForecast(force = false) {
     ACCURACY_STATE = computeAccuracyStats(loadAccuracyData(currentLocation.lat, currentLocation.lon).records);
     // Параллельно — публичная сводка с бота (sync между устройствами)
     fetchAccuracyFromServer(currentLocation.lat, currentLocation.lon);
+    fetchStationFromServer(currentLocation.lat, currentLocation.lon); // v1.70.0
     // После первого успешного fetch и обновления ACCURACY_STATE — может,
     // предложим юзеру более точный источник (одноразовый toast за сессию).
     setTimeout(() => { try { maybeAdviseBetterSource(); } catch (_) {} }, 1500);
