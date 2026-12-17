@@ -1059,9 +1059,14 @@ async function handleApi(url, request, env, ctx) {
     if (!WEATHER_WIDGET_SOURCES.includes(source)) {
       return withCors(jsonResp({ ok: false, error: 'invalid_source' }, 400), origin);
     }
-    const data = await weatherWidget(env, ctx, lat, lon, source);
+    // v1.72.0: with lang= the answer also names the settlement (see placeName).
+    const wantsPlace = url.searchParams.has('lang');
+    const [data, place] = await Promise.all([
+      weatherWidget(env, ctx, lat, lon, source),
+      wantsPlace ? placeName(env, lat, lon, url.searchParams.get('lang')) : Promise.resolve(null)
+    ]);
     const status = data.ok ? 200 : (data.error === 'invalid_coords' ? 400 : 502);
-    return withCors(jsonResp(data, status), origin);
+    return withCors(jsonResp(data.ok && wantsPlace ? { ...data, place } : data, status), origin);
   }
 
   // GET /api/station?lat=&lon= (v1.70.0): the station correction for a point,
@@ -3741,6 +3746,74 @@ async function weatherWidget(env, ctx, lat, lon, source = 'smart') {
   if (!_weatherWidgetCaches.has(source)) _weatherWidgetCaches.set(source, new Map());
   return weatherCachedRun(_weatherWidgetCaches.get(source), 'weatherWidget', env, ctx, lat, lon,
     (e, c, la, lo) => weatherWidgetCompute(e, c, la, lo, source));
+}
+
+// ============================================================
+// PLACE NAME FOR THE WIDGET (v1.72.0)
+// ============================================================
+// Apple's geocoder on the iPhone gives the hromada as the town: a phone in
+// Budy reads "Pivdenne", whose hromada Budy belongs to. OpenStreetMap knows
+// each settlement's own boundary, so the bot asks its Nominatim service once
+// per point (2 decimals, about 1 km) and language and keeps the answer in KV.
+// Nothing but the rounded point and the language goes there. The widget falls
+// back to Apple's name when this gives none. Nominatim's rules: at most 1
+// request a second, an own User-Agent, results cached.
+
+const PLACE_TTL_S = 90 * 24 * 3600;          // a settlement keeps its name
+const PLACE_MEM_TTL_MS = 60 * 60 * 1000;
+const PLACE_FAIL_TTL_MS = 10 * 60 * 1000;    // retry a failed lookup after 10 min
+const PLACE_TIMEOUT_MS = 2500;
+const PLACE_UA = 'MeteoStarBot/1.72 (+https://meteo-star.github.io/kharkiv-weather/)';
+const _placeCache = new Map(); // "lat2_lon2:lang" -> { ts, ttl, name }
+
+function placeLang(raw) {
+  const l = String(raw || '').slice(0, 2).toLowerCase();
+  return /^[a-z]{2}$/.test(l) ? l : 'en';
+}
+
+// The settlement of a Nominatim reverse answer: its village, town or city,
+// never the street, the district or the hromada.
+function placeFromNominatim(json) {
+  const a = (json && typeof json === 'object') ? json.address : null;
+  if (!a || typeof a !== 'object') return null;
+  for (const k of ['village', 'town', 'city', 'hamlet']) {
+    const v = typeof a[k] === 'string' ? a[k].trim() : '';
+    if (v && v.length <= 60) return v;
+  }
+  return null;
+}
+
+async function placeName(env, lat, lon, rawLang) {
+  try {
+    if (!weatherNowValidCoords(lat, lon)) return null;
+    const lang = placeLang(rawLang);
+    const key = `${lat.toFixed(2)}_${lon.toFixed(2)}:${lang}`;
+    const hit = _placeCache.get(key);
+    if (hit && Date.now() - hit.ts < hit.ttl) return hit.name;
+    const kvKey = `place:${key}`;
+    const stored = (env && env.STATS) ? await env.STATS.get(kvKey, { type: 'json' }) : null;
+    if (stored && typeof stored === 'object' && 'name' in stored) {
+      _placeCache.set(key, { ts: Date.now(), ttl: PLACE_MEM_TTL_MS, name: stored.name });
+      return stored.name;
+    }
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat.toFixed(2)}&lon=${lon.toFixed(2)}`
+      + `&zoom=16&addressdetails=1&accept-language=${lang}`;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), PLACE_TIMEOUT_MS);
+    let name = null, ok = false;
+    try {
+      const r = await fetch(url, { headers: { 'User-Agent': PLACE_UA, 'Accept': 'application/json' }, signal: ctrl.signal });
+      if (r.ok) { name = placeFromNominatim(await r.json()); ok = true; }
+    } finally {
+      clearTimeout(timer);
+    }
+    _placeCache.set(key, { ts: Date.now(), ttl: ok ? PLACE_MEM_TTL_MS : PLACE_FAIL_TTL_MS, name });
+    if (ok && env && env.STATS) await env.STATS.put(kvKey, JSON.stringify({ name }), { expirationTtl: PLACE_TTL_S });
+    return name;
+  } catch (e) {
+    console.error('placeName:', e);
+    return null;
+  }
 }
 
 export class WeatherNow extends WorkerEntrypoint {
