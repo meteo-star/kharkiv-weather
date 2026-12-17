@@ -9552,8 +9552,9 @@ function getForecast(sourceId) {
     // v1.35.1: пост-калибровка по накопленному bias.
     // Если у модели есть стабильное смещение vs actual — компенсируем.
     const corrected = applyBiasCorrection(copy, sourceId);
-    // v1.70.0: Smart near Kharkiv also follows the station's latest report.
-    return sourceId === 'smart' ? applyStationCorrection(corrected) : corrected;
+    // v1.70.0: Smart near a station also follows the station's latest report;
+    // v1.73.0: and first learns from the station how each member does there.
+    return sourceId === 'smart' ? applyStationCorrection(applyStationSkill(corrected)) : corrected;
   }
   // fallback: avg или BASELINE
   const fb = ACTIVE_FORECAST_BY_MODEL.avg || BASELINE;
@@ -16976,16 +16977,30 @@ async function fetchAccuracyFromServer(lat, lon) {
 }
 
 // v1.70.0: station correction, the site's mirror of applyStationCorrection in
-// bot/src/index.js. The bot compares the latest SYNOP report of the WMO
-// station 34300 Kharkiv with Smart at the station and returns the shift for
-// this point (GET /api/station, null farther than 50 km or with no fresh
-// report). Smart hours from the report's hour on move by delta * w(k),
-// w(k) = exp(-(k / 6)^2), k = hours after the report, 0 after 12 h; a day's
-// max/min moves by as much as its hourly max/min moved. Backtest 01.11-16.12.2026:
-// the error 3 h after a report drops by 20-32 %.
+// bot/src/index.js. The bot compares the latest SYNOP report of the nearest
+// WMO station (any station of the world within 50 km since v1.73.0) with
+// Smart at the station and returns the shift for this point (GET
+// /api/station, null with no station or no fresh report). Smart hours from
+// the report's hour on move by delta * w(k), w(k) = exp(-(k / 6)^2),
+// k = hours after the report, 0 after 12 h; a day's max/min moves by as much
+// as its hourly max/min moved. Backtest 01.11-16.12.2026: the error 3 h after
+// a report drops by 20-32 %.
+// v1.73.0: station skill, the mirror of applyStationSkill in the bot. The
+// same answer brings each member's bias and weight at the station (30 days of
+// reports, half of the bias, weight 1 / (MSE + 0.25)); Smart's hourly
+// temperature becomes (1 - f) * Smart + f * sum w (t - bias) / sum w over the
+// members, f the distance factor (1 within 25 km, 0 past 50 km). It goes in
+// before the shift, as in the bot.
 const STATION_DECAY_H = 6;
 const STATION_HORIZON_H = 12;
-let STATION_STATE = null; // { key, delta, obsLocal: 'YYYY-MM-DDTHH:MM' (Kyiv), obsT }
+// { key, delta, obsLocal: 'YYYY-MM-DDTHH:MM' (the place's clock), obsT, factor, skill }
+let STATION_STATE = null;
+// The UTC offset of the place's forecast clock: { key, sec }. Set by
+// rememberForecastOffset from the Open-Meteo answer, kept in localStorage for
+// the cached start, so a report's hour is read on the place's own clock even
+// when the station across a time-zone border runs on another one.
+let FORECAST_UTC_OFFSET = null;
+const FORECAST_OFFSET_LS = 'meteo-forecast-utc-offset';
 
 function stationStateKey(lat, lon) {
   return `${Number(lat).toFixed(2)}_${Number(lon).toFixed(2)}`;
@@ -16996,6 +17011,20 @@ function stationWeight(k) {
   return Math.exp(-((k / STATION_DECAY_H) ** 2));
 }
 
+function rememberForecastOffset(lat, lon, sec) {
+  if (typeof sec !== 'number' || !Number.isFinite(sec)) return;
+  FORECAST_UTC_OFFSET = { key: stationStateKey(lat, lon), sec };
+  try { localStorage.setItem(FORECAST_OFFSET_LS, JSON.stringify(FORECAST_UTC_OFFSET)); } catch (e) { /* private mode */ }
+}
+
+function forecastOffsetFor(key) {
+  if (!FORECAST_UTC_OFFSET) {
+    try { FORECAST_UTC_OFFSET = JSON.parse(localStorage.getItem(FORECAST_OFFSET_LS) || 'null'); } catch (e) { FORECAST_UTC_OFFSET = null; }
+  }
+  return (FORECAST_UTC_OFFSET && FORECAST_UTC_OFFSET.key === key && typeof FORECAST_UTC_OFFSET.sec === 'number')
+    ? FORECAST_UTC_OFFSET.sec : null;
+}
+
 async function fetchStationFromServer(lat, lon) {
   const key = stationStateKey(lat, lon);
   try {
@@ -17004,9 +17033,23 @@ async function fetchStationFromServer(lat, lon) {
     const data = await r.json();
     if (!data || !data.ok) return;
     const c = data.correction;
-    const next = (c && typeof c.delta === 'number' && typeof c.obsLocal === 'string')
-      ? { key, delta: c.delta, obsLocal: c.obsLocal, obsT: c.obsT }
-      : null;
+    const sk = data.skill;
+    const factor = typeof data.factor === 'number' ? data.factor : 0;
+    let obsLocal = c && typeof c.obsLocal === 'string' ? c.obsLocal : null;
+    const off = forecastOffsetFor(key);
+    if (c && off != null && typeof c.obsTime === 'string' && Number.isFinite(Date.parse(c.obsTime))) {
+      obsLocal = new Date(Date.parse(c.obsTime) + off * 1000).toISOString().slice(0, 16);
+    }
+    const hasCorr = !!(c && typeof c.delta === 'number' && obsLocal);
+    const hasSkill = !!(sk && sk.models && typeof sk.models === 'object' && factor > 0);
+    const next = (hasCorr || hasSkill) ? {
+      key,
+      delta: hasCorr ? c.delta : null,
+      obsLocal: hasCorr ? obsLocal : null,
+      obsT: hasCorr ? c.obsT : null,
+      factor,
+      skill: hasSkill ? sk.models : null
+    } : null;
     if (JSON.stringify(next) === JSON.stringify(STATION_STATE)) return;
     STATION_STATE = next;
     // The answer may come for a place the user has already left.
@@ -17017,11 +17060,66 @@ async function fetchStationFromServer(lat, lon) {
   }
 }
 
+// Moves day.max/min by as much as the day's hourly t extremes moved
+// (before: the hourly t before the change).
+function shiftDayByHourly(day, before) {
+  let bMax = -Infinity, bMin = Infinity, aMax = -Infinity, aMin = Infinity;
+  day.hourly.forEach((hr, i) => {
+    if (!hr || typeof hr.t !== 'number' || typeof before[i] !== 'number') return;
+    bMax = Math.max(bMax, before[i]); bMin = Math.min(bMin, before[i]);
+    aMax = Math.max(aMax, hr.t); aMin = Math.min(aMin, hr.t);
+  });
+  if (!Number.isFinite(bMax)) return;
+  if (typeof day.max === 'number') day.max += aMax - bMax;
+  if (typeof day.min === 'number') day.min += aMin - bMin;
+}
+
+// Works on a getForecast copy of Smart in place: blends in the station skill
+// from the members' own hours (ACTIVE_FORECAST_BY_MODEL). Hourly t and feels
+// are whole degrees.
+function applyStationSkill(forecast) {
+  const st = STATION_STATE;
+  if (!st || !st.skill || !(st.factor > 0) || !Array.isArray(forecast) || !forecast.length || !currentLocation) return forecast;
+  if (st.key !== stationStateKey(currentLocation.lat, currentLocation.lon)) return forecast;
+  const byModel = (typeof ACTIVE_FORECAST_BY_MODEL === 'object' && ACTIVE_FORECAST_BY_MODEL) || {};
+  const ids = Object.keys(st.skill).filter(id => Array.isArray(byModel[id]));
+  if (ids.length < 4) return forecast;
+  forecast.forEach((day, di) => {
+    if (!day || !Array.isArray(day.hourly)) return;
+    const members = ids.map(id => {
+      const d = byModel[id][di];
+      return (d && d.date === day.date && Array.isArray(d.hourly)) ? new Map(d.hourly.map(x => [x && x.h, x])) : null;
+    });
+    const before = day.hourly.map(hr => (hr ? hr.t : null));
+    let moved = false;
+    for (const hr of day.hourly) {
+      if (!hr || typeof hr.t !== 'number') continue;
+      let s = 0, w = 0, k = 0;
+      ids.forEach((id, j) => {
+        const mh = members[j] && members[j].get(hr.h);
+        const sk = st.skill[id];
+        if (!mh || typeof mh.t !== 'number' || !sk || typeof sk.bias !== 'number' || !(sk.w > 0)) return;
+        s += (mh.t - sk.bias) * sk.w; w += sk.w; k++;
+      });
+      if (k < 4 || !(w > 0)) continue;
+      const next = Math.round((1 - st.factor) * hr.t + st.factor * (s / w));
+      if (next === hr.t) continue;
+      if (typeof hr.feels === 'number') hr.feels += next - hr.t;
+      hr.t = next;
+      moved = true;
+    }
+    if (!moved) return;
+    shiftDayByHourly(day, before);
+    day.stationSkillApplied = true;
+  });
+  return forecast;
+}
+
 // Works on a getForecast copy in place. Hourly t and feels are whole degrees,
 // so a shifted hour is rounded again.
 function applyStationCorrection(forecast) {
   const st = STATION_STATE;
-  if (!st || !Array.isArray(forecast) || !forecast.length || !currentLocation) return forecast;
+  if (!st || typeof st.delta !== 'number' || !st.obsLocal || !Array.isArray(forecast) || !forecast.length || !currentLocation) return forecast;
   if (st.key !== stationStateKey(currentLocation.lat, currentLocation.lon)) return forecast;
   const om = /^(\d{4})-(\d{2})-(\d{2})T(\d{2})/.exec(st.obsLocal);
   const dm = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(forecast[0].date || '');
@@ -17031,23 +17129,20 @@ function applyStationCorrection(forecast) {
   const obsAt = obsDay * 24 + Number(om[4]);
   forecast.forEach((day, di) => {
     if (!day || !Array.isArray(day.hourly)) return;
-    let bMax = -Infinity, bMin = Infinity, aMax = -Infinity, aMin = Infinity, moved = false;
+    const before = day.hourly.map(hr => (hr ? hr.t : null));
+    let moved = false;
     for (const hr of day.hourly) {
       if (!hr || typeof hr.t !== 'number') continue;
-      const before = hr.t;
       const w = stationWeight(di * 24 + hr.h - obsAt);
-      if (w > 0) {
-        const s = st.delta * w;
-        hr.t = Math.round(hr.t + s);
-        if (typeof hr.feels === 'number') hr.feels = Math.round(hr.feels + s);
-        if (hr.t !== before) moved = true;
-      }
-      bMax = Math.max(bMax, before); bMin = Math.min(bMin, before);
-      aMax = Math.max(aMax, hr.t); aMin = Math.min(aMin, hr.t);
+      if (w <= 0) continue;
+      const was = hr.t;
+      const s = st.delta * w;
+      hr.t = Math.round(hr.t + s);
+      if (typeof hr.feels === 'number') hr.feels = Math.round(hr.feels + s);
+      if (hr.t !== was) moved = true;
     }
     if (!moved) return;
-    if (typeof day.max === 'number') day.max += aMax - bMax;
-    if (typeof day.min === 'number') day.min += aMin - bMin;
+    shiftDayByHourly(day, before);
     day.stationApplied = true;
   });
   return forecast;
@@ -18097,6 +18192,8 @@ async function refreshForecast(force = false) {
     }
 
     ACTIVE_FORECAST_BY_MODEL = byModel;
+    // v1.73.0: the place's clock, to read a station report's hour on it.
+    rememberForecastOffset(currentLocation.lat, currentLocation.lon, data && data.utc_offset_seconds);
     API_STATE.lastSuccess = new Date();
     API_STATE.lastError = null;
     // v1.54.5: деградированный (best_match) результат НЕ кэшируем и НЕ пишем

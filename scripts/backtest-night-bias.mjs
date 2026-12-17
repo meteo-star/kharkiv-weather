@@ -32,6 +32,7 @@ const DECAY_H = 6;
 const src = readFileSync(join(ROOT, 'bot', 'src', 'index.js'), 'utf8')
   .replace(/import\s*\{\s*WorkerEntrypoint\s*\}\s*from\s*['"]cloudflare:workers['"];?/, 'class WorkerEntrypoint {}')
   .replace(/from\s*['"]\.\/i18n\.js['"]/, `from ${JSON.stringify(pathToFileURL(join(ROOT, 'bot', 'src', 'i18n.js')).href)}`)
+  .replace(/from\s*['"]\.\/stations\.js['"]/, `from ${JSON.stringify(pathToFileURL(join(ROOT, 'bot', 'src', 'stations.js')).href)}`)
   + '\nexport { getSmartConfig };\n';
 const tmp = join(tmpdir(), `meteo-night-bias-${process.pid}.mjs`);
 writeFileSync(tmp, src);

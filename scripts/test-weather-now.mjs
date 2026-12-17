@@ -59,6 +59,7 @@ if (!stubRe.test(src)) throw new Error('cloudflare:workers import not found');
 const patched = src
   .replace(stubRe, 'class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }')
   .replace(/from\s*['"]\.\/i18n\.js['"]/, `from ${JSON.stringify(pathToFileURL(I18N).href)}`)
+  .replace(/from\s*['"]\.\/stations\.js['"]/, `from ${JSON.stringify(pathToFileURL(join(ROOT, 'bot', 'src', 'stations.js')).href)}`)
   + '\nexport { fetchWeather, findNowIdx, getSmartConfig };\n';
 const tmpFile = join(tmpdir(), `meteo-weather-now-test-${process.pid}.mjs`);
 writeFileSync(tmpFile, patched);
