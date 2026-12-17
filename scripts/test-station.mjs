@@ -63,6 +63,8 @@ assert(mod.parseSynopLatest('34300,2026,12,16,09,00,AAXX 16091 34300 NIL==', '34
 assert(mod.parseSynopLatest('', '34300') === null, 'parser: empty text gives null');
 const all = mod.parseSynopAll(synop, '34300');
 assert(all.size === 3 && all.get(Date.UTC(2026, 11, 16, 3, 0)) === -7.1, 'parser: every report with a temperature, other stations left out', String(all.size));
+const us = mod.parseSynopLatest('72503,2026,12,17,06,51,AAXX 17064 72503 32966 70806 10044 20022 30106==\n72503,2026,12,17,07,30,AAXX 17074 72503 32966 70806 10050 20022==', '72503');
+assert(us && us.ms === Date.UTC(2026, 11, 17, 7, 0) && us.t === 4.4, 'parser: a US report at 06:51 counts for 07:00, one at 07:30 for no hour', JSON.stringify(us));
 
 // ============ 2. Weight, distance ============
 assert(mod.stationWeight(0) === 1, 'weight: 1 at the report hour');
@@ -130,6 +132,9 @@ assert(mod.stationLocalIso(Date.UTC(2026, 11, 16, 6, 0), 7200) === '2026-12-16T0
   assert(sk && sk.n === 60 && Object.keys(sk.models).length === 8, 'skill: 60 reports, all 8 members', sk && String(sk.n));
   assert(sk && near(sk.models[M[0]].bias, -1.5, 0.001) && near(sk.models[M[7]].bias, 2, 0.001), 'skill: half of each member\'s mean error', sk && `${sk.models[M[0]].bias} ${sk.models[M[7]].bias}`);
   assert(sk && near(sk.models[M[0]].w, 4, 0.001) && sk.models[M[7]].w < sk.models[M[1]].w, 'skill: weight 1 / (MSE + 0.25), the noisier member weighs less', sk && `${sk.models[M[0]].w} ${sk.models[M[7]].w}`);
+  const shifted = new Map([...reports].map(([ms, t]) => [ms - 9 * 60000, t]));
+  const skShifted = mod.computeStationSkill(shifted, hourly, now);
+  assert(skShifted && skShifted.n === 60 && near(skShifted.models[M[0]].bias, -1.5, 0.001), 'skill: reports at hh:51 find their hour');
   const few = new Map([...reports].slice(0, 39));
   assert(mod.computeStationSkill(few, hourly, now) === null, 'skill: fewer than 40 reports teach nothing');
   const old = mod.computeStationSkill(reports, hourly, now + 40 * 86400000);

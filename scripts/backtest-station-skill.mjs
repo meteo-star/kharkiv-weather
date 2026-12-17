@@ -99,7 +99,13 @@ for (const id of ids) {
     for (let i = a + 5; i < toks.length; i++) {
       const g = toks[i];
       if (g === '333' || g === 'NIL') break;
-      if (/^1[01]\d{3}$/.test(g)) { obs.set(`${p[1]}-${p[2]}-${p[3]}T${p[4]}:00`, (g[1] === '1' ? -1 : 1) * Number(g.slice(2)) / 10); break; }
+      if (/^1[01]\d{3}$/.test(g)) {
+        // The nearest whole hour within 20 minutes (the US reports at hh:51).
+        const raw = Date.UTC(+p[1], +p[2] - 1, +p[3], +p[4], +p[5]);
+        const hr = Math.round(raw / 3600000) * 3600000;
+        if (Math.abs(raw - hr) <= 20 * 60000) obs.set(new Date(hr).toISOString().slice(0, 16), (g[1] === '1' ? -1 : 1) * Number(g.slice(2)) / 10);
+        break;
+      }
     }
   }
   const params = new URLSearchParams({

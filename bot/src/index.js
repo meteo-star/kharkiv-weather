@@ -3306,7 +3306,8 @@ function sleep(ms) {
 // Only the 'smart' source is corrected: the models and 'avg' stay raw.
 
 // v1.73.0: any station of the world. bot/src/stations.js lists the WMO
-// stations that sent data in 2025 or later (NOAA ISD history, built by
+// stations that sent SYNOP reports to ogimet.com when it was built (with
+// coordinates from the WMO registry OSCAR/Surface and NOAA lists, see
 // scripts/build-stations.mjs); a point uses the nearest one within 50 km that
 // has a fresh report, trying up to STATION_TRIES nearest. The same station
 // also teaches Smart how each member does there (STATION SKILL below).
@@ -3415,11 +3416,20 @@ function parseSynopAll(text, stationId) {
   return out;
 }
 
-// The newest report that has a temperature: { ms, t } or null.
+// A report's hour: reports come on the hour or a few minutes before it (the
+// US sends hh:51), so the nearest whole hour within 20 minutes, else null.
+function stationHourMs(ms) {
+  const h = Math.round(ms / 3600000) * 3600000;
+  return Math.abs(ms - h) <= 20 * 60000 ? h : null;
+}
+
+// The newest report that has a temperature and an hour: { ms, t } or null,
+// ms already on the whole hour (stationHourMs).
 function parseSynopLatest(text, stationId) {
   let best = null;
-  for (const [ms, t] of parseSynopAll(text, stationId)) {
-    if (!best || ms > best.ms) best = { ms, t };
+  for (const [raw, t] of parseSynopAll(text, stationId)) {
+    const ms = stationHourMs(raw);
+    if (ms != null && (!best || ms > best.ms)) best = { ms, t };
   }
   return best;
 }
@@ -3606,8 +3616,8 @@ function applyStationCorrection(fc, corr) {
 // with the day's hourly max/min.
 // Backtest at 9 stations on 4 continents (scripts/backtest-station-skill.mjs,
 // reports of 28.11-17.12.2026, each learning from the 30 days before it):
-// the mean error drops by 9 % in the first hours, by 8 % for tomorrow and by
-// 6.5 % the day after; the worst station got 3 % worse for tomorrow and 8 %
+// the mean error drops by 10 % in the first hours, by 9 % for tomorrow and by
+// 7 % the day after; the worst station got 3 % worse for tomorrow and 8 %
 // the day after (Amsterdam). With the full bias the mean gain was the same
 // but the worst station lost 17 %; a bias by the hour of the day did not help.
 // Worked out once a day per station, kept in KV stskill:<wmo> for 3 days;
@@ -3634,9 +3644,17 @@ function computeStationSkill(reports, hourly, now = Date.now()) {
   if (!reports || !hourly || !Array.isArray(hourly.time)) return null;
   const idx = new Map(hourly.time.map((t, i) => [t, i]));
   const from = now - SKILL_DAYS * 86400000;
+  // One report per hour: the one closest to it (see stationHourMs).
+  const byHour = new Map();
+  for (const [raw, t] of reports) {
+    const ms = stationHourMs(raw);
+    if (ms == null) continue;
+    const prev = byHour.get(ms);
+    if (!prev || Math.abs(raw - ms) < prev.off) byHour.set(ms, { t, off: Math.abs(raw - ms) });
+  }
   const errs = Object.fromEntries(WEATHER_MODELS.map(m => [m, []]));
   let n = 0;
-  for (const [ms, t] of reports) {
+  for (const [ms, { t }] of byHour) {
     if (ms < from || ms > now) continue;
     const i = idx.get(new Date(ms).toISOString().slice(0, 16));
     if (i == null) continue;
