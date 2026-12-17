@@ -43,6 +43,7 @@ const stubRe = /import\s*\{\s*WorkerEntrypoint\s*\}\s*from\s*['"]cloudflare:work
 const patched = src
   .replace(stubRe, 'class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }')
   .replace(/from\s*['"]\.\/i18n\.js['"]/, `from ${JSON.stringify(pathToFileURL(I18N).href)}`)
+  .replace(/from\s*['"]\.\/stations\.js['"]/, `from ${JSON.stringify(pathToFileURL(join(ROOT, 'bot', 'src', 'stations.js')).href)}`)
   + '\nexport { fetchWeather, findNowIdx, placeFromNominatim };\n';
 const tmpFile = join(tmpdir(), `meteo-widget-api-test-${process.pid}.mjs`);
 writeFileSync(tmpFile, patched);

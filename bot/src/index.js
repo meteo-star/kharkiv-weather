@@ -28,6 +28,7 @@ import {
   tSourceLabel, tSourceFooter, tWeatherCodeLabel,
   tMoonName, tMoonTrend, detectLang
 } from './i18n.js';
+import { SYNOP_STATIONS } from './stations.js';
 
 const TG_API = 'https://api.telegram.org';
 
@@ -1069,28 +1070,34 @@ async function handleApi(url, request, env, ctx) {
     return withCors(jsonResp(data.ok && wantsPlace ? { ...data, place } : data, status), origin);
   }
 
-  // GET /api/station?lat=&lon= (v1.70.0): the station correction for a point,
-  // for the site's Smart (the bot applies it itself, see fetchWeather).
-  // correction is null when the point is farther than STATION_MAX_KM or there
-  // is no fresh report. obsLocal is Kyiv time: every point that gets a
-  // correction lies within 50 km of Kharkiv.
+  // GET /api/station?lat=&lon= (v1.70.0; any station of the world since
+  // v1.73.0): the station correction and the station skill for a point, for
+  // the site's Smart (the bot applies both itself, see fetchWeather).
+  // station is the nearest one within STATION_MAX_KM that has a fresh report,
+  // null when there is none. correction is null when that report is too old
+  // or suspicious, skill when the station has too few reports to learn from.
+  // obsTime is UTC, obsLocal the report's hour on the station's own clock.
+  // skill.models is keyed by the site's source ids (ecmwf, gfs, ...).
   if (path === '/api/station' && request.method === 'GET') {
     const lat = parseFloat(url.searchParams.get('lat'));
     const lon = parseFloat(url.searchParams.get('lon'));
     if (!weatherNowValidCoords(lat, lon)) {
       return withCors(jsonResp({ ok: false, error: 'invalid_coords' }, 400), origin);
     }
-    const distKm = stationDistanceKm(lat, lon);
-    let corr = null;
-    if (stationDistanceFactor(distKm) > 0) {
-      const [smartCfg, data] = await Promise.all([getSmartConfig(env, lat, lon), getStationData()]);
-      corr = getStationCorrection(lat, lon, smartCfg, data);
+    const data = await findStationData(lat, lon);
+    let corr = null, skill = null;
+    if (data) {
+      const [smartCfg, sk] = await Promise.all([getSmartConfig(env, lat, lon), getStationSkill(env, data.station)]);
+      skill = sk;
+      corr = getStationCorrection(lat, lon, smartCfg, data, Date.now(), skill);
     }
+    const st = data ? data.station : null;
     const r2 = (v) => Math.round(v * 100) / 100;
     return withCors(jsonResp({
       ok: true,
-      station: { id: STATION.id, name: STATION.name, lat: STATION.lat, lon: STATION.lon },
-      distKm: weatherNowRound1(distKm),
+      station: st ? { id: st.id, lat: st.lat, lon: st.lon } : null,
+      distKm: st ? weatherNowRound1(st.distKm) : null,
+      factor: st ? r2(stationDistanceFactor(st.distKm)) : 0,
       decayHours: STATION_DECAY_H,
       horizonHours: STATION_HORIZON_H,
       correction: corr ? {
@@ -1098,11 +1105,16 @@ async function handleApi(url, request, env, ctx) {
         raw: r2(corr.raw),
         factor: r2(corr.factor),
         obsTime: new Date(corr.obsMs).toISOString(),
-        obsLocal: stationKyivLocal(corr.obsMs),
+        obsLocal: stationLocalIso(corr.obsMs, corr.offsetSec),
         obsT: corr.obsT,
         fcT: weatherNowRound1(corr.fcT)
       } : null,
-      credit: STATION_CREDIT,
+      skill: skill ? {
+        n: skill.n,
+        days: SKILL_DAYS,
+        models: Object.fromEntries(Object.entries(skill.models).map(([m, v]) => [MODEL_TO_SRCID[m] || m, v]))
+      } : null,
+      credit: st ? stationCredit(st.id) : null,
       at: Date.now()
     }), origin);
   }
@@ -2254,18 +2266,25 @@ async function getEnsembleProbMap(lat, lon) {
 // v1.54.0: + env — для smart-источника достаём per-variable веса из KV.
 // v1.70.0: the 'smart' source gets the station correction on top (see
 // STATION CORRECTION below); every other source is returned as it comes.
+// v1.73.0: the nearest station of the world with a fresh report, and first
+// the station skill (how each member does there), then the shift.
 async function fetchWeather(lat, lon, sub = null, env = null) {
   const smart = !!(env && sub && sub.source === 'smart');
-  const near = smart && stationDistanceFactor(stationDistanceKm(lat, lon)) > 0;
-  // The station's report and forecast load in parallel with the forecast itself.
-  const stationP = near ? getStationData().catch(() => null) : null;
+  const near = smart && nearbyStations(lat, lon, 1).length > 0;
+  // The station's report, forecast and skill load in parallel with the forecast itself.
+  const stationP = near ? findStationData(lat, lon).catch(() => null) : null;
+  const skillP = stationP
+    ? stationP.then(d => (d ? getStationSkill(env, d.station) : null)).catch(() => null)
+    : null;
   const fc = await fetchWeatherBase(lat, lon, sub, env);
   if (!fc || !stationP) return fc;
   try {
     const data = await stationP;
     if (data) {
-      const smartCfg = await getSmartConfig(env, lat, lon);
-      applyStationCorrection(fc, getStationCorrection(lat, lon, smartCfg, data));
+      const [smartCfg, skill] = await Promise.all([getSmartConfig(env, lat, lon), skillP]);
+      const factor = stationDistanceFactor(data.station.distKm);
+      applyStationSkill(fc, skill, factor, data.station.id);
+      applyStationCorrection(fc, getStationCorrection(lat, lon, smartCfg, data, Date.now(), skill));
     }
   } catch (e) {
     console.error('station correction:', e);
@@ -2332,13 +2351,24 @@ async function fetchWeatherBase(lat, lon, sub = null, env = null) {
     const avgHourly = averageHourlyMultiModel(data.hourly || {}, WEATHER_MODELS, smartCfg);
     const avgDaily = averageDailyMultiModel(data.daily || {}, WEATHER_MODELS, smartCfg);
     const avgMinutely15 = averageMinutely15MultiModel(data.minutely_15 || {}, WEATHER_MODELS);
-    return {
+    const out = {
       hourly: avgHourly,
       daily: avgDaily,
       minutely15: avgMinutely15,
       utcOffsetSec: data.utc_offset_seconds || 0,
       timezone: data.timezone || 'UTC'
     };
+    // v1.73.0: the members' hourly temperatures for the station skill
+    // (applyStationSkill); not enumerable, so caches and JSON leave them out.
+    if (isSmart) {
+      const memberTemps = {};
+      for (const m of WEATHER_MODELS) {
+        const arr = (data.hourly || {})[`temperature_2m_${m}`];
+        if (Array.isArray(arr)) memberTemps[m] = arr;
+      }
+      Object.defineProperty(out, 'memberTemps', { value: memberTemps, enumerable: false });
+    }
+    return out;
   } catch (e) {
     console.error('fetchWeather err:', e);
     return null;
@@ -3254,7 +3284,7 @@ function sleep(ms) {
 }
 
 // ============================================================
-// STATION CORRECTION (v1.70.0)
+// STATION CORRECTION (v1.70.0), ANY STATION (v1.73.0)
 // ============================================================
 // On the morning of 16.12.2026 every model was 3-4 °C too cold at Kharkiv
 // (low cloud the models did not have), while the thermometer of the WMO
@@ -3275,29 +3305,73 @@ function sleep(ms) {
 // hourly max/min. Hours before the report are left as they are.
 // Only the 'smart' source is corrected: the models and 'avg' stay raw.
 
-const STATION = { id: '34300', name: 'Kharkiv', lat: 49.9278, lon: 36.2822 };
+// v1.73.0: any station of the world. bot/src/stations.js lists the WMO
+// stations that sent data in 2025 or later (NOAA ISD history, built by
+// scripts/build-stations.mjs); a point uses the nearest one within 50 km that
+// has a fresh report, trying up to STATION_TRIES nearest. The same station
+// also teaches Smart how each member does there (STATION SKILL below).
+
 const STATION_FULL_KM = 25;
 const STATION_MAX_KM = 50;
+const STATION_TRIES = 3;
 const STATION_DECAY_H = 6;
 const STATION_HORIZON_H = 12;
 const STATION_MAX_AGE_H = 6;      // an older report corrects nothing
 const STATION_MAX_DELTA = 8;      // a larger gap is treated as a bad report
 const STATION_TTL_MS = 20 * 60 * 1000;
-const STATION_FAIL_TTL_MS = 5 * 60 * 1000;
+const STATION_FAIL_TTL_MS = 15 * 60 * 1000;
 const STATION_TIMEOUT_MS = 4000;
-const STATION_CREDIT = 'SYNOP 34300 via ogimet.com';
-let _stationCache = null; // { ts, ttl, promise }
+const STATION_CACHE_MAX = 200;
+const _stationCache = new Map(); // wmo -> { ts, ttl, promise }
+let _stationIndex = null;        // { ids, lat, lon } of SYNOP_STATIONS
 
-function stationDistanceKm(lat, lon) {
-  if (typeof lat !== 'number' || typeof lon !== 'number') return Infinity;
+function stationCredit(id) {
+  return `SYNOP ${id} via ogimet.com`;
+}
+
+function stationIndex() {
+  if (_stationIndex) return _stationIndex;
+  const rows = SYNOP_STATIONS.split(',');
+  const ids = new Array(rows.length);
+  const lat = new Float64Array(rows.length);
+  const lon = new Float64Array(rows.length);
+  rows.forEach((r, i) => {
+    const [id, a, b] = r.split(':');
+    ids[i] = id; lat[i] = Number(a) / 1000; lon[i] = Number(b) / 1000;
+  });
+  _stationIndex = { ids, lat, lon };
+  return _stationIndex;
+}
+
+// Great-circle distance from a point to a station { lat, lon }, km.
+function stationDistanceKm(lat, lon, st) {
+  if (typeof lat !== 'number' || typeof lon !== 'number' || !st) return Infinity;
   const rad = Math.PI / 180;
-  const dLat = (lat - STATION.lat) * rad;
-  const dLon = (lon - STATION.lon) * rad;
+  const dLat = (lat - st.lat) * rad;
+  const dLon = (lon - st.lon) * rad;
   const a = Math.sin(dLat / 2) ** 2
-    + Math.cos(lat * rad) * Math.cos(STATION.lat * rad) * Math.sin(dLon / 2) ** 2;
+    + Math.cos(lat * rad) * Math.cos(st.lat * rad) * Math.sin(dLon / 2) ** 2;
   return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
+// The stations within STATION_MAX_KM of a point, nearest first:
+// [{ id, lat, lon, distKm }], at most `limit`.
+function nearbyStations(lat, lon, limit = STATION_TRIES) {
+  if (!weatherNowValidCoords(lat, lon)) return [];
+  const idx = stationIndex();
+  const band = STATION_MAX_KM / 111 + 0.01; // degrees of latitude
+  const out = [];
+  for (let i = 0; i < idx.ids.length; i++) {
+    if (Math.abs(idx.lat[i] - lat) > band) continue;
+    const st = { id: idx.ids[i], lat: idx.lat[i], lon: idx.lon[i] };
+    const d = stationDistanceKm(lat, lon, st);
+    if (d <= STATION_MAX_KM) { st.distKm = d; out.push(st); }
+  }
+  out.sort((a, b) => a.distKm - b.distKm);
+  return out.slice(0, limit);
+}
+
+// Full correction within 25 km, then linearly less, none past 50 km.
 function stationDistanceFactor(km) {
   if (!(km >= 0) || km > STATION_MAX_KM) return 0;
   if (km <= STATION_FULL_KM) return 1;
@@ -3313,10 +3387,10 @@ function stationWeight(k) {
 // ogimet getsynop lines look like
 //   34300,2026,12,16,06,00,AAXX 16061 34300 43960 7//00 11063 21074 ... 333 21088==
 // Section 1 starts after AAXX YYGGi IIiii iRiXhVV Nddff; its group 1sTTT is the
-// air temperature in tenths (s = 1: below zero). Returns the newest report
-// that has one: { ms, t } or null.
-function parseSynopLatest(text, stationId) {
-  let best = null;
+// air temperature in tenths (s = 1: below zero). Returns every report that
+// has one: Map ms (UTC) -> t.
+function parseSynopAll(text, stationId) {
+  const out = new Map();
   for (const line of String(text || '').split('\n')) {
     const p = line.trim().split(',');
     if (p.length < 7 || p[0] !== stationId) continue;
@@ -3336,19 +3410,23 @@ function parseSynopLatest(text, stationId) {
       }
     }
     if (t == null || t < -60 || t > 60) continue;
+    out.set(ms, t);
+  }
+  return out;
+}
+
+// The newest report that has a temperature: { ms, t } or null.
+function parseSynopLatest(text, stationId) {
+  let best = null;
+  for (const [ms, t] of parseSynopAll(text, stationId)) {
     if (!best || ms > best.ms) best = { ms, t };
   }
   return best;
 }
 
-// "2026-12-16T08:00": the report's hour on the Kyiv wall clock.
-function stationKyivLocal(ms) {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
-  }).formatToParts(new Date(ms));
-  const v = (type) => (parts.find(p => p.type === type) || {}).value;
-  return `${v('year')}-${v('month')}-${v('day')}T${v('hour')}:${v('minute')}`;
+// "2026-12-16T08:00": a moment on the wall clock of a UTC offset.
+function stationLocalIso(ms, offsetSec) {
+  return new Date(ms + (offsetSec || 0) * 1000).toISOString().slice(0, 16);
 }
 
 function ogimetStamp(ms) {
@@ -3357,88 +3435,134 @@ function ogimetStamp(ms) {
   return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}${p(d.getUTCHours())}${p(d.getUTCMinutes())}`;
 }
 
-async function stationFetch(url) {
+async function stationFetch(url, timeoutMs = STATION_TIMEOUT_MS) {
   // The edge cache keeps one copy for 10 minutes, so all isolates together
   // ask ogimet and Open-Meteo for this at most about 6 times an hour.
   return fetch(url, {
     cf: { cacheTtl: 600, cacheEverything: true },
-    signal: AbortSignal.timeout(STATION_TIMEOUT_MS)
+    signal: AbortSignal.timeout(timeoutMs)
   });
 }
 
 // The latest report of the last 9 hours. The window ends on a 10-minute
 // step, so the URL (the cache key) stays the same for 10 minutes.
-async function fetchStationObs(now) {
+async function fetchStationObs(st, now) {
   const end = Math.floor(now / 600000) * 600000;
-  const url = `https://www.ogimet.com/cgi-bin/getsynop?block=${STATION.id}`
+  const url = `https://www.ogimet.com/cgi-bin/getsynop?block=${st.id}`
     + `&begin=${ogimetStamp(end - 9 * 3600000)}&end=${ogimetStamp(end)}`;
   const r = await stationFetch(url);
   if (!r.ok) return null;
-  return parseSynopLatest(await r.text(), STATION.id);
+  return parseSynopLatest(await r.text(), st.id);
 }
 
-// Hourly temperature of each Smart member at the station, in UTC, from
-// yesterday on (a report from before midnight still finds its hour).
-async function fetchStationMembers() {
+// Hourly temperature of each Smart member at the station, on the station's
+// own wall clock (offsetSec), from yesterday on (a report from before
+// midnight still finds its hour).
+async function fetchStationMembers(st) {
   const params = new URLSearchParams({
-    latitude: String(STATION.lat),
-    longitude: String(STATION.lon),
+    latitude: String(st.lat),
+    longitude: String(st.lon),
     hourly: 'temperature_2m',
     models: WEATHER_MODELS.join(','),
-    timezone: 'GMT',
+    timezone: 'auto',
     past_days: '1',
     forecast_days: '1'
   });
   const r = await stationFetch(`https://api.open-meteo.com/v1/forecast?${params}`);
   if (!r.ok) return null;
   const data = await r.json();
-  return (data && data.hourly && Array.isArray(data.hourly.time)) ? data.hourly : null;
+  if (!data || !data.hourly || !Array.isArray(data.hourly.time)) return null;
+  return { ...data.hourly, offsetSec: Number(data.utc_offset_seconds) || 0 };
 }
 
-// { obs: { ms, t }, members } or null, cached per isolate. Never throws.
-async function getStationData() {
+// { obs: { ms, t }, members } of one station or null, cached per isolate
+// (a silent station for STATION_FAIL_TTL_MS). Never throws.
+async function getStationData(st) {
   const now = Date.now();
-  if (_stationCache && now - _stationCache.ts < _stationCache.ttl) return _stationCache.promise;
+  const hit = _stationCache.get(st.id);
+  if (hit && now - hit.ts < hit.ttl) return hit.promise;
   const promise = (async () => {
     try {
-      const [obs, members] = await Promise.all([fetchStationObs(now), fetchStationMembers()]);
+      const [obs, members] = await Promise.all([fetchStationObs(st, now), fetchStationMembers(st)]);
       if (!obs || !members) return null;
       if (now - obs.ms > STATION_MAX_AGE_H * 3600000) return null;
       return { obs, members };
     } catch (e) {
-      console.error('station data:', e);
+      console.error(`station ${st.id} data:`, e);
       return null;
     }
   })();
-  _stationCache = { ts: now, ttl: STATION_TTL_MS, promise };
+  if (_stationCache.size >= STATION_CACHE_MAX) _stationCache.delete(_stationCache.keys().next().value);
+  _stationCache.set(st.id, { ts: now, ttl: STATION_TTL_MS, promise });
   promise.then(v => {
-    if (!v && _stationCache && _stationCache.promise === promise) _stationCache.ttl = STATION_FAIL_TTL_MS;
+    const e = _stationCache.get(st.id);
+    if (!v && e && e.promise === promise) e.ttl = STATION_FAIL_TTL_MS;
   });
   return promise;
 }
 
-// The shift for one point: { delta, raw, factor, distKm, obsMs, obsT, fcT }
-// or null when the point is too far, the report too old or suspicious.
-function getStationCorrection(lat, lon, smartCfg, data, now = Date.now()) {
-  if (!data || !data.obs || !data.members) return null;
-  const distKm = stationDistanceKm(lat, lon);
+// The nearest station within reach that has a fresh report:
+// { station: { id, lat, lon, distKm }, obs, members } or null. Never throws.
+async function findStationData(lat, lon) {
+  for (const st of nearbyStations(lat, lon)) {
+    const data = await getStationData(st).catch(() => null);
+    if (data) return { ...data, station: st };
+  }
+  return null;
+}
+
+// The shift for one point: { delta, raw, factor, distKm, obsMs, obsT, fcT,
+// stationId, offsetSec } or null when the report is too old or suspicious.
+// fcT is the point's own Smart at the station: its config, and the station
+// skill blended in by the same factor as for the point (see applyStationSkill).
+function getStationCorrection(lat, lon, smartCfg, data, now = Date.now(), skill = null) {
+  if (!data || !data.obs || !data.members || !data.station) return null;
+  const distKm = stationDistanceKm(lat, lon, data.station);
   const factor = stationDistanceFactor(distKm);
   if (factor <= 0) return null;
   const { obs, members } = data;
   if (now - obs.ms > STATION_MAX_AGE_H * 3600000) return null;
-  const iso = new Date(obs.ms).toISOString().slice(0, 16);
+  const iso = stationLocalIso(obs.ms, members.offsetSec);
   const i = members.time.indexOf(iso);
   if (i < 0) return null;
   const one = { time: [iso] };
+  const byModel = {};
   for (const m of WEATHER_MODELS) {
     const v = members[`temperature_2m_${m}`]?.[i];
-    one[`temperature_2m_${m}`] = [(typeof v === 'number' && Number.isFinite(v)) ? v : null];
+    const ok = typeof v === 'number' && Number.isFinite(v);
+    one[`temperature_2m_${m}`] = [ok ? v : null];
+    byModel[m] = ok ? v : null;
   }
-  const fcT = averageHourlyMultiModel(one, WEATHER_MODELS, smartCfg).temperature_2m?.[0];
+  let fcT = averageHourlyMultiModel(one, WEATHER_MODELS, smartCfg).temperature_2m?.[0];
   if (typeof fcT !== 'number' || !Number.isFinite(fcT)) return null;
+  const sk = skill ? stationSkillMean(byModel, skill.models) : null;
+  if (sk != null) fcT = (1 - factor) * fcT + factor * sk;
   const raw = obs.t - fcT;
   if (Math.abs(raw) > STATION_MAX_DELTA) return null;
-  return { delta: raw * factor, raw, factor, distKm, obsMs: obs.ms, obsT: obs.t, fcT };
+  return {
+    delta: raw * factor, raw, factor, distKm, obsMs: obs.ms, obsT: obs.t, fcT,
+    stationId: data.station.id, offsetSec: members.offsetSec
+  };
+}
+
+// Moves each day's max/min by as much as the day's hourly max/min moved
+// (`before` = the hourly temperatures before the change).
+function shiftDailyByHourly(fc, before) {
+  const h = fc && fc.hourly, d = fc && fc.daily;
+  if (!h || !d || !Array.isArray(d.time) || !Array.isArray(h.time)) return;
+  const temps = h.temperature_2m;
+  for (let k = 0; k < d.time.length; k++) {
+    let bMax = -Infinity, bMin = Infinity, aMax = -Infinity, aMin = Infinity;
+    for (let i = 0; i < h.time.length; i++) {
+      if (!String(h.time[i]).startsWith(d.time[k])) continue;
+      if (typeof before[i] !== 'number' || typeof temps[i] !== 'number') continue;
+      bMax = Math.max(bMax, before[i]); bMin = Math.min(bMin, before[i]);
+      aMax = Math.max(aMax, temps[i]); aMin = Math.min(aMin, temps[i]);
+    }
+    if (!Number.isFinite(bMax)) continue;
+    if (Array.isArray(d.temperature_2m_max) && typeof d.temperature_2m_max[k] === 'number') d.temperature_2m_max[k] += aMax - bMax;
+    if (Array.isArray(d.temperature_2m_min) && typeof d.temperature_2m_min[k] === 'number') d.temperature_2m_min[k] += aMin - bMin;
+  }
 }
 
 // Shifts fc.hourly temperature_2m and apparent_temperature from the report's
@@ -3461,22 +3585,179 @@ function applyStationCorrection(fc, corr) {
     if (feels && typeof feels[i] === 'number') feels[i] += s;
   }
   if (!moved) return fc;
-  const d = fc.daily;
-  if (d && Array.isArray(d.time)) {
-    for (let k = 0; k < d.time.length; k++) {
-      let bMax = -Infinity, bMin = Infinity, aMax = -Infinity, aMin = Infinity;
-      for (let i = 0; i < h.time.length; i++) {
-        if (!String(h.time[i]).startsWith(d.time[k])) continue;
-        if (typeof before[i] !== 'number' || typeof temps[i] !== 'number') continue;
-        bMax = Math.max(bMax, before[i]); bMin = Math.min(bMin, before[i]);
-        aMax = Math.max(aMax, temps[i]); aMin = Math.min(aMin, temps[i]);
-      }
-      if (!Number.isFinite(bMax)) continue;
-      if (Array.isArray(d.temperature_2m_max) && typeof d.temperature_2m_max[k] === 'number') d.temperature_2m_max[k] += aMax - bMax;
-      if (Array.isArray(d.temperature_2m_min) && typeof d.temperature_2m_min[k] === 'number') d.temperature_2m_min[k] += aMin - bMin;
+  shiftDailyByHourly(fc, before);
+  fc.station = { id: corr.stationId, delta: corr.delta, obsMs: corr.obsMs, obsT: corr.obsT };
+  return fc;
+}
+
+// ============================================================
+// STATION SKILL (v1.73.0)
+// ============================================================
+// How each Smart member has done at the station over the last 30 days: its
+// mean error b_m (member minus report) and the mean square of its error
+// around that, MSE_m. The errors are those of the run of the day before
+// (lead 24-48 h, Open-Meteo previous-runs API), the reports from ogimet.
+// Near the station Smart's hourly temperature becomes
+//   T = (1 - f) * Smart + f * S,  S = sum_m w_m (T_m - b_m / 2) / sum_m w_m,
+//   w_m = 1 / (MSE_m + 0.25),
+// f the distance factor of the station correction (1 within 25 km, 0 past
+// 50 km). Only half of b_m is taken off: a 30-day bias does not fully carry
+// into the next days. Feels-like moves with the temperature, a day's max/min
+// with the day's hourly max/min.
+// Backtest at 9 stations on 4 continents (scripts/backtest-station-skill.mjs,
+// reports of 28.11-17.12.2026, each learning from the 30 days before it):
+// the mean error drops by 9 % in the first hours, by 8 % for tomorrow and by
+// 6.5 % the day after; the worst station got 3 % worse for tomorrow and 8 %
+// the day after (Amsterdam). With the full bias the mean gain was the same
+// but the worst station lost 17 %; a bias by the hour of the day did not help.
+// Worked out once a day per station, kept in KV stskill:<wmo> for 3 days;
+// a station with too few reports keeps { models: null } and is not asked
+// again that day.
+
+const SKILL_DAYS = 30;
+const SKILL_MIN_REPORTS = 40;
+const SKILL_MIN_PER_MEMBER = 20;
+const SKILL_MIN_MEMBERS = 6;
+const SKILL_BIAS_SHARE = 0.5;
+const SKILL_MSE_FLOOR = 0.25;
+const SKILL_REFRESH_MS = 20 * 3600 * 1000;
+const SKILL_KV_TTL_S = 3 * 86400;
+const SKILL_MEM_TTL_MS = 60 * 60 * 1000;
+const SKILL_FAIL_TTL_MS = 15 * 60 * 1000;
+const SKILL_TIMEOUT_MS = 8000;
+const _skillCache = new Map(); // wmo -> { ts, ttl, promise }
+
+// reports: Map ms -> t; hourly: previous-runs hourly in GMT with
+// temperature_2m_previous_day1_<model>. Returns { n, models: { <model>:
+// { bias, w } } } or null when there is too little to learn from.
+function computeStationSkill(reports, hourly, now = Date.now()) {
+  if (!reports || !hourly || !Array.isArray(hourly.time)) return null;
+  const idx = new Map(hourly.time.map((t, i) => [t, i]));
+  const from = now - SKILL_DAYS * 86400000;
+  const errs = Object.fromEntries(WEATHER_MODELS.map(m => [m, []]));
+  let n = 0;
+  for (const [ms, t] of reports) {
+    if (ms < from || ms > now) continue;
+    const i = idx.get(new Date(ms).toISOString().slice(0, 16));
+    if (i == null) continue;
+    let any = false;
+    for (const m of WEATHER_MODELS) {
+      const v = hourly[`temperature_2m_previous_day1_${m}`]?.[i];
+      if (typeof v === 'number' && Number.isFinite(v)) { errs[m].push(v - t); any = true; }
     }
+    if (any) n++;
   }
-  fc.station = { id: STATION.id, delta: corr.delta, obsMs: corr.obsMs, obsT: corr.obsT };
+  if (n < SKILL_MIN_REPORTS) return null;
+  const models = {};
+  for (const m of WEATHER_MODELS) {
+    const e = errs[m];
+    if (e.length < SKILL_MIN_PER_MEMBER) continue;
+    const b = e.reduce((s, v) => s + v, 0) / e.length;
+    const mse = e.reduce((s, v) => s + (v - b) ** 2, 0) / e.length;
+    models[m] = {
+      bias: Math.round(b * SKILL_BIAS_SHARE * 1000) / 1000,
+      w: Math.round(1000 / (mse + SKILL_MSE_FLOOR)) / 1000
+    };
+  }
+  return Object.keys(models).length >= SKILL_MIN_MEMBERS ? { n, models } : null;
+}
+
+// One hour: sum_m w_m (T_m - bias_m) / sum_m w_m over the members that have
+// both a value and a skill, or null with fewer than 4 of them.
+function stationSkillMean(byModel, models) {
+  if (!models) return null;
+  let s = 0, w = 0, k = 0;
+  for (const m of WEATHER_MODELS) {
+    const v = byModel[m], sk = models[m];
+    if (!sk || typeof v !== 'number' || !Number.isFinite(v)) continue;
+    s += (v - sk.bias) * sk.w; w += sk.w; k++;
+  }
+  return k >= 4 && w > 0 ? s / w : null;
+}
+
+async function fetchStationSkill(st, now) {
+  const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const begin = now - (SKILL_DAYS + 1) * 86400000;
+  const synopUrl = `https://www.ogimet.com/cgi-bin/getsynop?block=${st.id}`
+    + `&begin=${ogimetStamp(begin)}&end=${ogimetStamp(Math.floor(now / 3600000) * 3600000)}`;
+  const params = new URLSearchParams({
+    latitude: String(st.lat),
+    longitude: String(st.lon),
+    hourly: 'temperature_2m_previous_day1',
+    models: WEATHER_MODELS.join(','),
+    timezone: 'GMT',
+    start_date: day(begin),
+    end_date: day(now)
+  });
+  const [rs, ro] = await Promise.all([
+    stationFetch(synopUrl, SKILL_TIMEOUT_MS),
+    stationFetch(`https://previous-runs-api.open-meteo.com/v1/forecast?${params}`, SKILL_TIMEOUT_MS)
+  ]);
+  if (!rs.ok || !ro.ok) throw new Error(`skill sources HTTP ${rs.status}/${ro.status}`);
+  const [text, data] = await Promise.all([rs.text(), ro.json()]);
+  return computeStationSkill(parseSynopAll(text, st.id), data && data.hourly, now);
+}
+
+// { n, models } of a station or null. KV first (worked out at most once
+// a day per station), then the sources. Never throws.
+async function getStationSkill(env, st) {
+  if (!st) return null;
+  const now = Date.now();
+  const hit = _skillCache.get(st.id);
+  if (hit && now - hit.ts < hit.ttl) return hit.promise;
+  const promise = (async () => {
+    const key = `stskill:${st.id}`;
+    let stored = null;
+    try { stored = env && env.STATS ? await env.STATS.get(key, { type: 'json' }) : null; } catch (e) { stored = null; }
+    if (stored && typeof stored.at === 'number' && now - stored.at < SKILL_REFRESH_MS) {
+      return stored.models ? { n: stored.n, models: stored.models } : null;
+    }
+    try {
+      const skill = await fetchStationSkill(st, now);
+      const value = { at: now, n: skill ? skill.n : 0, models: skill ? skill.models : null };
+      if (env && env.STATS) {
+        try { await env.STATS.put(key, JSON.stringify(value), { expirationTtl: SKILL_KV_TTL_S }); } catch (e) { /* the next isolate asks again */ }
+      }
+      return skill;
+    } catch (e) {
+      console.error(`station ${st.id} skill:`, e);
+      // A source is down: the last known skill is still better than none.
+      return stored && stored.models ? { n: stored.n, models: stored.models } : null;
+    }
+  })();
+  if (_skillCache.size >= STATION_CACHE_MAX) _skillCache.delete(_skillCache.keys().next().value);
+  _skillCache.set(st.id, { ts: now, ttl: SKILL_MEM_TTL_MS, promise });
+  promise.then(v => {
+    const e = _skillCache.get(st.id);
+    if (!v && e && e.promise === promise) e.ttl = SKILL_FAIL_TTL_MS;
+  });
+  return promise;
+}
+
+// Blends the station skill into Smart's hourly temperature (see above).
+// Needs the members' hourly temperatures, which fetchWeatherBase keeps on
+// the Smart result as fc.memberTemps (not serialised). In place; returns fc.
+function applyStationSkill(fc, skill, factor, stationId = null) {
+  const h = fc && fc.hourly, mt = fc && fc.memberTemps;
+  if (!skill || !skill.models || !(factor > 0) || !h || !mt || !Array.isArray(h.temperature_2m)) return fc;
+  const temps = h.temperature_2m;
+  const feels = Array.isArray(h.apparent_temperature) ? h.apparent_temperature : null;
+  const before = temps.slice();
+  let moved = false;
+  for (let i = 0; i < temps.length; i++) {
+    if (typeof temps[i] !== 'number') continue;
+    const byModel = {};
+    for (const m of WEATHER_MODELS) byModel[m] = mt[m] ? mt[m][i] : null;
+    const s = stationSkillMean(byModel, skill.models);
+    if (s == null) continue;
+    const next = (1 - factor) * temps[i] + factor * s;
+    if (feels && typeof feels[i] === 'number') feels[i] += next - temps[i];
+    temps[i] = next;
+    moved = true;
+  }
+  if (!moved) return fc;
+  shiftDailyByHourly(fc, before);
+  fc.stationSkill = { id: stationId, n: skill.n, factor };
   return fc;
 }
 
@@ -3737,7 +4018,11 @@ async function weatherWidgetCompute(env, ctx, lat, lon, source = 'smart') {
       obsTime: new Date(fc.station.obsMs).toISOString(),
       obsT: fc.station.obsT
     } : null,
-    credit: fc.station ? `${WEATHER_NOW_CREDIT}; ${STATION_CREDIT}` : WEATHER_NOW_CREDIT,
+    // v1.73.0: the station skill that went into Smart, if any.
+    skill: fc.stationSkill ? { id: fc.stationSkill.id, n: fc.stationSkill.n, factor: weatherNowRound1(fc.stationSkill.factor) } : null,
+    credit: (fc.station || fc.stationSkill)
+      ? `${WEATHER_NOW_CREDIT}; ${stationCredit((fc.station || fc.stationSkill).id)}`
+      : WEATHER_NOW_CREDIT,
     at: Date.now()
   };
 }
