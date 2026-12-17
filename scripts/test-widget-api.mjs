@@ -43,7 +43,7 @@ const stubRe = /import\s*\{\s*WorkerEntrypoint\s*\}\s*from\s*['"]cloudflare:work
 const patched = src
   .replace(stubRe, 'class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }')
   .replace(/from\s*['"]\.\/i18n\.js['"]/, `from ${JSON.stringify(pathToFileURL(I18N).href)}`)
-  + '\nexport { fetchWeather, findNowIdx };\n';
+  + '\nexport { fetchWeather, findNowIdx, placeFromNominatim };\n';
 const tmpFile = join(tmpdir(), `meteo-widget-api-test-${process.pid}.mjs`);
 writeFileSync(tmpFile, patched);
 let mod;
@@ -150,6 +150,28 @@ const mf = await callApi(`?lat=${BUDY.lat}&lon=${BUDY.lon}&src=mf`);
 assert(mf.status === 200 && mf.body.ok && mf.body.days.length === 5, 'src=mf: 200 with 5 days (no probability is fine)', `p=${mf.body.days && mf.body.days[1].p}`);
 const bogus = await callApi(`?lat=${BUDY.lat}&lon=${BUDY.lon}&src=bogus`);
 assert(bogus.status === 400 && bogus.body.error === 'invalid_source', 'unknown src -> 400 invalid_source');
+
+// ============ v1.72.0: the settlement from OpenStreetMap ============
+const pf = mod.placeFromNominatim;
+assert(pf({ address: { road: 'Shevchenka', town: 'Budy', municipality: 'Pivdenne hromada' } }) === 'Budy', 'place: the town, not the street or the hromada');
+assert(pf({ address: { suburb: 'University Hill', city: 'Kharkiv', municipality: 'Kharkiv hromada' } }) === 'Kharkiv', 'place: the city, not its district');
+assert(pf({ address: { village: 'Pivdenne', hamlet: 'X' } }) === 'Pivdenne', 'place: a village before a hamlet');
+assert(pf({ address: { municipality: 'Some hromada', county: 'Y' } }) === null && pf({}) === null && pf(null) === null, 'place: none when there is no settlement');
+const nominatimCalls = () => [...memo.keys()].filter(k => k.startsWith('https://nominatim.openstreetmap.org/')).length;
+const placeEnv = makeEnv({ [`acc:loc:${BUDY.cell}`]: cell, 'acc:registry': { locations: [] } });
+const plain = await callApi(`?lat=${BUDY.lat}&lon=${BUDY.lon}`, placeEnv);
+assert(!('place' in plain.body) && nominatimCalls() === 0, 'no lang: no place field and no request to OpenStreetMap');
+const named = await callApi(`?lat=${BUDY.lat}&lon=${BUDY.lon}&lang=en`, placeEnv);
+assert(named.status === 200 && named.body.ok && named.body.place === 'Budy', 'lang=en: place Budy', String(named.body.place));
+const ru = await callApi(`?lat=${BUDY.lat}&lon=${BUDY.lon}&lang=ru-UA`, placeEnv);
+assert(ru.body.place === 'Буды', 'lang=ru-UA: place in Russian', String(ru.body.place));
+const stored = await placeEnv.STATS.get('place:49.89_36.02:en', { type: 'json' });
+assert(stored && stored.name === 'Budy', 'the name is kept in KV under place:<lat2>_<lon2>:<lang>');
+const placeCallsBefore = nominatimCalls();
+const placeAgain = await callApi(`?lat=${BUDY.lat}&lon=${BUDY.lon}&lang=en`, placeEnv);
+assert(placeAgain.body.place === 'Budy' && nominatimCalls() === placeCallsBefore, 'second ask: from the cache, no new request');
+const odd = await callApi(`?lat=${BUDY.lat}&lon=${BUDY.lon}&lang=<x>`, placeEnv);
+assert(odd.body.place === 'Budy', 'a bad lang falls back to en');
 
 globalThis.fetch = async () => { throw new Error('network down'); };
 const down = await callApi('?lat=10&lon=10', makeEnv({}));
