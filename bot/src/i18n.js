@@ -1216,14 +1216,14 @@ const DICT = {
     uk: '✅ Записав: <b>{t}°</b> · {place}, {time}'
   },
   'yard.fc': {
-    en: 'Our forecast for this time: {fc}° (yours {d}°)',
-    ru: 'Наш прогноз на это время: {fc}° (у вас {d}°)',
-    uk: 'Наш прогноз на цей час: {fc}° (у вас {d}°)'
+    en: 'Our forecast for this time: {fc}°, {cmp}',
+    ru: 'Наш прогноз на это время: {fc}°, {cmp}',
+    uk: 'Наш прогноз на цей час: {fc}°, {cmp}'
   },
   'yard.station': {
-    en: 'Station {id} ({km} km) at this time: {st}° (yours {d}°)',
-    ru: 'Станция {id} ({km} км) на это время: {st}° (у вас {d}°)',
-    uk: 'Станція {id} ({km} км) на цей час: {st}° (у вас {d}°)'
+    en: 'Station {id} ({km} km) at this time: {st}°, {cmp}',
+    ru: 'Станция {id} ({km} км) на это время: {st}°, {cmp}',
+    uk: 'Станція {id} ({km} км) на цей час: {st}°, {cmp}'
   },
   'yard.stationLast': {
     en: 'Station {id} ({km} km), latest report {time}: {st}°. I will compare when the next one comes, see /yard',
@@ -1276,14 +1276,49 @@ const DICT = {
     uk: '🌡 <b>Заміри термометра: {n}</b>'
   },
   'yard.sumStation': {
-    en: 'Yard vs station {id}: <b>{d}°</b> on average ({n}); morning {am}, evening {pm}',
-    ru: 'Двор к станции {id}: <b>{d}°</b> в среднем ({n}); утром {am}, вечером {pm}',
-    uk: 'Двір до станції {id}: <b>{d}°</b> у середньому ({n}); вранці {am}, увечері {pm}'
+    en: 'Against station {id}: <b>{cmp}</b> on average ({n}); mornings {am}, evenings {pm}',
+    ru: 'Против станции {id}: <b>{cmp}</b> в среднем ({n}); утром {am}, вечером {pm}',
+    uk: 'Проти станції {id}: <b>{cmp}</b> у середньому ({n}); вранці {am}, увечері {pm}'
   },
   'yard.sumFc': {
-    en: 'Yard vs our forecast: <b>{d}°</b> on average ({n}); morning {am}, evening {pm}',
-    ru: 'Двор к нашему прогнозу: <b>{d}°</b> в среднем ({n}); утром {am}, вечером {pm}',
-    uk: 'Двір до нашого прогнозу: <b>{d}°</b> у середньому ({n}); вранці {am}, увечері {pm}'
+    en: 'Against our forecast: <b>{cmp}</b> on average ({n}); mornings {am}, evenings {pm}',
+    ru: 'Против нашего прогноза: <b>{cmp}</b> в среднем ({n}); утром {am}, вечером {pm}',
+    uk: 'Проти нашого прогнозу: <b>{cmp}</b> у середньому ({n}); вранці {am}, увечері {pm}'
+  },
+  'yard.cmp.warm': {
+    en: 'your yard is {d}° warmer',
+    ru: 'у вас теплее на {d}°',
+    uk: 'у вас тепліше на {d}°'
+  },
+  'yard.cmp.cold': {
+    en: 'your yard is {d}° colder',
+    ru: 'у вас холоднее на {d}°',
+    uk: 'у вас холодніше на {d}°'
+  },
+  'yard.cmp.same': {
+    en: 'the same in your yard',
+    ru: 'у вас так же',
+    uk: 'у вас так само'
+  },
+  'yard.cmpShort.warm': {
+    en: '{d}° warmer',
+    ru: 'теплее на {d}°',
+    uk: 'тепліше на {d}°'
+  },
+  'yard.cmpShort.cold': {
+    en: '{d}° colder',
+    ru: 'холоднее на {d}°',
+    uk: 'холодніше на {d}°'
+  },
+  'yard.cmpShort.same': {
+    en: 'the same',
+    ru: 'так же',
+    uk: 'так само'
+  },
+  'yard.approx': {
+    en: 'OpenStreetMap did not answer, so the forecast and the station are for {place}.',
+    ru: 'OpenStreetMap не ответил, поэтому прогноз и станция взяты для пункта {place}.',
+    uk: 'OpenStreetMap не відповів, тому прогноз і станцію взято для пункту {place}.'
   },
   'yard.none': {
     en: 'none yet',
@@ -1291,9 +1326,9 @@ const DICT = {
     uk: 'немає'
   },
   'yard.sign': {
-    en: '<i>Plus means your yard is warmer. In brackets: how many readings.</i>',
-    ru: '<i>Плюс значит у вас теплее. В скобках число замеров.</i>',
-    uk: '<i>Плюс означає, що у вас тепліше. У дужках кількість замірів.</i>'
+    en: '<i>In brackets: how many readings.</i>',
+    ru: '<i>В скобках число замеров.</i>',
+    uk: '<i>У дужках кількість замірів.</i>'
   },
   'yard.row': {
     en: '{dm} {hm} {place}: <b>{t}°</b> · station {st}° · forecast {fc}°',

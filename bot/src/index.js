@@ -4211,7 +4211,8 @@ function parseYardReading(text) {
 }
 
 // { name, lat, lon } of a settlement called `word` near the saved point,
-// from OpenStreetMap (Nominatim search in a box around it), or null.
+// from OpenStreetMap (Nominatim search in a box around it), or null when
+// there is none. Throws when Nominatim does not answer.
 async function yardPlace(env, word, sub) {
   const key = `yardplace:${word.toLowerCase()}`;
   const hit = await env.STATS.get(key, { type: 'json' });
@@ -4226,7 +4227,7 @@ async function yardPlace(env, word, sub) {
     headers: { 'User-Agent': PLACE_UA, 'Accept': 'application/json' },
     signal: AbortSignal.timeout(4000)
   });
-  if (!r.ok) return null;
+  if (!r.ok) throw new Error(`nominatim HTTP ${r.status}`);
   const list = await r.json();
   const x = Array.isArray(list) ? list[0] : null;
   if (!x) return null;
@@ -4238,6 +4239,30 @@ async function yardPlace(env, word, sub) {
   if (!weatherNowValidCoords(place.lat, place.lon)) return null;
   await env.STATS.put(key, JSON.stringify(place), { expirationTtl: YARD_PLACE_TTL_S });
   return place;
+}
+
+// yardPlace with one retry: the place, null when OpenStreetMap has none,
+// undefined when it did not answer twice (on 18.12.2026 the first lookup of
+// a known name failed and the bot wrongly said it did not find the place).
+async function yardFindPlace(env, word, sub) {
+  for (let i = 0; i < 2; i++) {
+    try {
+      return await yardPlace(env, word, sub);
+    } catch (e) {
+      console.error('yard place:', e);
+      if (i === 0) await sleep(1000);
+    }
+  }
+  return undefined;
+}
+
+// "у вас теплее на 0,3°": the yard against a reference, in words, because a
+// bare "+0,3°" next to a reading read as the reading itself.
+function yardCmp(d, lang, short = false) {
+  if (typeof d !== 'number' || !Number.isFinite(d)) return '?';
+  const r = Math.round(d * 10) / 10;
+  const key = r > 0 ? 'warm' : (r < 0 ? 'cold' : 'same');
+  return t(`yard.${short ? 'cmpShort' : 'cmp'}.${key}`, lang, { d: yardFmt(Math.abs(r), lang) });
 }
 
 // The Smart temperature at a moment, between the hours around it, as the
@@ -4320,10 +4345,20 @@ async function handleYardReading(env, chatId, reading) {
   const now = Date.now();
   const ms = reading.hm ? yardMomentOf(reading.hm, now) : now;
   if (ms == null) return sendMessage(env, chatId, t('yard.oldTime', lang));
-  const word = reading.place || sub.name;
-  let place = word ? await yardPlace(env, word, sub).catch(() => null) : null;
-  if (!place && reading.place) {
-    return sendMessage(env, chatId, t('yard.noPlace', lang, { word: esc(reading.place), place: esc(sub.name || '') }), { parse_mode: 'HTML' });
+  // The usual place named in the reply is the usual place.
+  const named = (reading.place && reading.place.toLowerCase() !== String(sub.name || '').toLowerCase()) ? reading.place : null;
+  const shown = named ? named.charAt(0).toUpperCase() + named.slice(1) : null;
+  const word = named || sub.name;
+  let place = word ? await yardFindPlace(env, word, sub) : undefined;
+  let approx = false;
+  if (named && place === null) {
+    return sendMessage(env, chatId, t('yard.noPlace', lang, { word: esc(shown), place: esc(sub.name || '') }), { parse_mode: 'HTML' });
+  }
+  if (named && place === undefined) {
+    // OpenStreetMap did not answer: keep the reading under the name given,
+    // with the forecast and the station of the saved point.
+    place = { name: shown, lat: sub.lat, lon: sub.lon };
+    approx = true;
   }
   if (!place) place = { name: sub.name || '', lat: sub.lat, lon: sub.lon };
   const tm = reading.temps.reduce((a, v) => a + v, 0) / reading.temps.length;
@@ -4337,16 +4372,18 @@ async function handleYardReading(env, chatId, reading) {
     place: place.name, lat: place.lat, lon: place.lon,
     fc: weatherNowRound1(yardForecastAt(fc, ms)),
     st: st ? st.id : null, stKm: st ? Math.round(st.distKm) : null,
-    stT: weatherNowRound1(yardStationAt(reports, ms))
+    stT: weatherNowRound1(yardStationAt(reports, ms)),
+    ...(approx ? { approx: true } : {})
   };
   const log = await yardLoad(env, chatId);
   log.push(rec);
   await yardSave(env, chatId, log);
 
   const lines = [t('yard.saved', lang, { t: reading.temps.map(v => yardFmt(v, lang)).join(' / '), place: esc(rec.place), time: yardClock(ms).hm })];
-  if (rec.fc != null) lines.push(t('yard.fc', lang, { fc: yardFmt(rec.fc, lang), d: yardFmt(rec.tm - rec.fc, lang, true) }));
+  if (approx) lines.push(t('yard.approx', lang, { place: esc(sub.name || '') }));
+  if (rec.fc != null) lines.push(t('yard.fc', lang, { fc: yardFmt(rec.fc, lang), cmp: yardCmp(rec.tm - rec.fc, lang) }));
   if (st && rec.stT != null) {
-    lines.push(t('yard.station', lang, { id: st.id, km: rec.stKm, st: yardFmt(rec.stT, lang), d: yardFmt(rec.tm - rec.stT, lang, true) }));
+    lines.push(t('yard.station', lang, { id: st.id, km: rec.stKm, st: yardFmt(rec.stT, lang), cmp: yardCmp(rec.tm - rec.stT, lang) }));
   } else if (st) {
     let last = null;
     for (const [raw, v] of reports) {
@@ -4405,9 +4442,9 @@ async function handleYard(env, chatId, args) {
   }
   if (filled) await yardSave(env, chatId, log);
 
-  const part = (s) => s ? `${yardFmt(s.mean, lang, true)}° (${s.n})` : t('yard.none', lang);
+  const part = (s) => s ? `${yardCmp(s.mean, lang, true)} (${s.n})` : t('yard.none', lang);
   const line = (key, s, extra = {}) => s.all
-    ? t(key, lang, { ...extra, d: yardFmt(s.all.mean, lang, true), n: s.all.n, am: part(s.am), pm: part(s.pm) })
+    ? t(key, lang, { ...extra, cmp: yardCmp(s.all.mean, lang), n: s.all.n, am: part(s.am), pm: part(s.pm) })
     : null;
   const ids = [...new Set(log.map(r => r.st).filter(Boolean))];
   const lines = [t('yard.head', lang, { n: log.length })];

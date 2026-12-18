@@ -30,12 +30,13 @@ const stub = {
 };
 const mod = new Function('t', 'stub', 'sent', `
   const PLACE_UA = 'test';
+  const sleep = async () => {};
   const sendMessage = async (env, chatId, text) => { sent.push({ chatId: String(chatId), text }); return { ok: true }; };
   const fetchWeather = async () => stub.fc;
   const nearbyStations = () => stub.stations.slice(0, 1);
   const stationFetch = async () => ({ ok: true, text: async () => stub.reports });
   ${code};
-  return { parseYardReading, yardClock, yardMomentOf, yardForecastAt, yardStationAt, yardSummary, yardFmt,
+  return { parseYardReading, yardCmp, yardClock, yardMomentOf, yardForecastAt, yardStationAt, yardSummary, yardFmt,
            runYardReminder, handleYardReading, handleYard, yardLoad };
 `)(t, stub, sent);
 
@@ -88,6 +89,9 @@ assert(Math.abs(mod.yardStationAt(rep, at0924) - (-4.6 + 1.6 * 84 / 180)) < 1e-9
 assert(mod.yardStationAt(new Map([[Date.UTC(2026, 11, 18, 0, 0), -4.7], [Date.UTC(2026, 11, 18, 6, 0), -4.6]]), Date.UTC(2026, 11, 18, 3, 0)) === null,
   'a 6-hour gap between reports: no value');
 assert(mod.yardStationAt(new Map([[Date.UTC(2026, 11, 18, 6, 0), -4.6]]), at0924) === null, 'no report after the reading yet: no value');
+assert(mod.yardCmp(0.3, 'ru') === 'у вас теплее на 0,3°' && mod.yardCmp(-1.2, 'ru') === 'у вас холоднее на 1,2°'
+  && mod.yardCmp(0.04, 'ru') === 'у вас так же' && mod.yardCmp(2, 'ru', true) === 'теплее на 2°',
+  'comparison in words, not a bare +0,3° that reads like the reading', [mod.yardCmp(0.3, 'ru'), mod.yardCmp(-1.2, 'ru'), mod.yardCmp(0.04, 'ru')].join(' | '));
 assert(mod.yardFmt(0.8, 'ru', true) === '+0,8' && mod.yardFmt(-3, 'ru') === '-3' && mod.yardFmt(-0.04, 'en', true) === '0',
   'number format', [mod.yardFmt(0.8, 'ru', true), mod.yardFmt(-3, 'ru'), mod.yardFmt(-0.04, 'en', true)].join(' '));
 
@@ -123,10 +127,13 @@ kv.delete('yard:off:151');
 // ---------- 5. Saving a reading ----------
 const realFetch = globalThis.fetch;
 const asked = [];
+let failNext = 0;     // how many Nominatim calls fail before answers come
 globalThis.fetch = async (url) => {
   asked.push(String(url));
+  if (failNext > 0) { failNext--; return { ok: false, status: 429, json: async () => ({}) }; }
   const q = new URL(url).searchParams.get('q') || '';
-  const hit = /выс/i.test(q) ? [{ name: 'Высокий', lat: '49.8912', lon: '36.1294' }] : [];
+  const hit = /выс|вис/i.test(q) ? [{ name: 'Высокий', lat: '49.8912', lon: '36.1294' }]
+    : /буд/i.test(q) ? [{ name: 'Буды', lat: '49.8921', lon: '36.0241' }] : [];
   return { ok: true, json: async () => hit };
 };
 const nowMs = Date.now();
@@ -137,12 +144,14 @@ const stamp = (ms) => { const d = new Date(ms); return [d.getUTCFullYear(), d.ge
 stub.reports = `34300,${stamp(hourMs - 2 * 3600000)},AAXX 18061 34300 41440 81803 11046 21054 30105 40292 53002 71022==\n`;
 
 sent.length = 0;
+failNext = 1;   // 18.12.2026: the first lookup failed and the bot said "not found"
 await mod.handleYardReading(env, '151', { temps: [-3], place: null, hm: null });
 let log = await mod.yardLoad(env, '151');
 assert(log.length === 1 && log[0].tm === -3 && log[0].place === 'Высокий' && log[0].lat === 49.891 && log[0].st === '34300',
   'reading saved for the saved place, found by name in OpenStreetMap', JSON.stringify(log[0]));
 assert(typeof log[0].fc === 'number' && log[0].fc <= -3 && log[0].fc >= -4, 'our forecast for that minute saved', String(log[0].fc));
 assert(log[0].stT === null, 'no station report after the reading yet: station value left for later');
+assert(/Наш прогноз на это время: -3,4°, у вас теплее на 0,4°/.test(sent[0].text), 'forecast line compares in words', sent[0].text.split('\n')[1]);
 assert(sent[0].text.includes('Записал') && sent[0].text.includes('Наш прогноз') && sent[0].text.includes('последняя сводка')
   && sent[0].text.includes('-4,6') && sent[0].text.includes('Замеров: 1'), 'answer: saved, forecast, latest report, count', sent[0].text.replace(/\n/g, ' | '));
 assert(asked.some(u => u.includes('nominatim.openstreetmap.org/search') && u.includes('bounded=1')), 'place looked up near the saved point');
@@ -156,7 +165,29 @@ assert(log.length === 2 && log[1].tm === -4.5 && same(log[1].t, [-5, -4]), 'two 
 sent.length = 0;
 await mod.handleYardReading(env, '151', { temps: [-3], place: 'нигдевка', hm: null });
 log = await mod.yardLoad(env, '151');
-assert(log.length === 2 && sent[0].text.includes('Не нашёл'), 'unknown place: nothing saved, asks again');
+assert(log.length === 2 && sent[0].text.includes('Не нашёл «Нигдевка»'), 'unknown place: nothing saved, asks again', sent[0].text);
+
+// The usual place named in the reply (18.12.2026 "Высокий, 0") is the usual place.
+const nomBefore = asked.filter(u => u.includes('nominatim')).length;
+sent.length = 0;
+await mod.handleYardReading(env, '151', { temps: [0], place: 'высокий', hm: null });
+log = await mod.yardLoad(env, '151');
+assert(log.length === 3 && log[2].place === 'Высокий' && log[2].tm === 0 && !log[2].approx
+  && asked.filter(u => u.includes('nominatim')).length === nomBefore, 'the usual place by name: saved, no new lookup', sent[0].text.split('\n')[0]);
+assert(sent[0].text.includes('Записал: <b>0°</b>'), 'zero shows as 0°');
+
+// Another place, OpenStreetMap down twice: kept under the name given, said so.
+failNext = 2;
+sent.length = 0;
+await mod.handleYardReading(env, '151', { temps: [-1], place: 'буды', hm: null });
+log = await mod.yardLoad(env, '151');
+assert(log.length === 4 && log[3].place === 'Буды' && log[3].approx === true && log[3].lat === 49.9
+  && sent[0].text.includes('OpenStreetMap не ответил'), 'lookup down twice: reading kept for the saved point, said so', sent[0].text.split('\n')[1]);
+failNext = 1;
+await mod.handleYardReading(env, '151', { temps: [-1], place: 'буды', hm: null });
+log = await mod.yardLoad(env, '151');
+assert(log.length === 5 && log[4].place === 'Буды' && log[4].lat === 49.892 && !log[4].approx, 'lookup down once: the retry finds the place');
+log.splice(2); await env.STATS.put('yard:151', JSON.stringify(log));
 
 // ---------- 6. Summary ----------
 // The station report after the readings has come: /yard fills the station values.
@@ -166,12 +197,12 @@ await mod.handleYard(env, '151', '');
 log = await mod.yardLoad(env, '151');
 assert(log.every(r => typeof r.stT === 'number'), '/yard fills the station values that came later', log.map(r => r.stT).join(' '));
 const txt = sent[0].text;
-assert(txt.includes('Замеры градусника: 2') && txt.includes('Двор к станции 34300') && txt.includes('Двор к нашему прогнозу')
-  && txt.includes('Плюс значит') && (txt.match(/станция /g) || []).length === 2, '/yard summary and rows', txt.replace(/\n/g, ' | '));
+assert(txt.includes('Замеры градусника: 2') && txt.includes('Против станции 34300: <b>у вас холоднее на 0,5°</b>')
+  && txt.includes('Против нашего прогноза') && /(утром|вечером) холоднее на 0,5° \(2\)/.test(txt) && (txt.match(/станция /g) || []).length === 2, '/yard summary and rows', txt.replace(/\n/g, ' | '));
 const sumSt = mod.yardSummary(log, 'stT');
-assert(sumSt.all.n === 2 && Math.abs(sumSt.all.mean - ((-3 + 3.2) + (-4.5 + 3.2)) / 2) < 1e-9 && sumSt.pm === null,
-  'mean of yard minus station, evening empty', String(sumSt.all.mean));
-assert(txt.includes('вечером нет'), 'an empty evening says so');
+assert(sumSt.all.n === 2 && Math.abs(sumSt.all.mean - ((-3 + 3.2) + (-4.5 + 3.2)) / 2) < 1e-9 && ((sumSt.am === null) !== (sumSt.pm === null)),
+  'mean of yard minus station; the readings are all morning or all evening (the hour of the run)', String(sumSt.all.mean));
+assert(/утром нет|вечером нет/.test(txt), 'the empty part of the day says so');
 
 sent.length = 0;
 await mod.handleYard(env, '151', 'off');
