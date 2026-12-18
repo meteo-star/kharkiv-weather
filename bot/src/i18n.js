@@ -1202,6 +1202,103 @@ const DICT = {
     fr: '🔗 <b>Lien de connexion :</b>\n\n{url}\n\n<i>Ouvre-le sur n\'importe quel appareil (iPhone, PC, portable) — le site te connectera automatiquement avec ton compte.\nValide 10 minutes, à usage unique.</i>',
     it: '🔗 <b>Link di accesso:</b>\n\n{url}\n\n<i>Aprilo su qualsiasi dispositivo (iPhone, PC, laptop) — il sito accederà automaticamente con il tuo account.\nValido 10 minuti, uso singolo.</i>',
     es: '🔗 <b>Enlace de inicio de sesión:</b>\n\n{url}\n\n<i>Ábrelo en cualquier dispositivo (iPhone, PC, portátil) — el sitio iniciará sesión automáticamente con tu cuenta.\nVálido 10 minutos, un solo uso.</i>'
+  },
+
+  // v1.74.0: the admin's yard thermometer log (bot/src/index.js, YARD THERMOMETER LOG).
+  'yard.remind': {
+    en: '🌡 <b>Thermometer check</b>\nWhat does it show now? Reply with a number, e.g. <code>-3</code>, or two: <code>-5 -4</code>.\nNot at {place}? Put the place name before the number.',
+    ru: '🌡 <b>Замер градусника</b>\nСколько сейчас показывает? Ответьте числом, например <code>-3</code>, или двумя: <code>-5 -4</code>.\nВы не там, где обычно ({place})? Напишите название пункта перед числом.',
+    uk: '🌡 <b>Замір термометра</b>\nСкільки зараз показує? Дайте відповідь числом, наприклад <code>-3</code>, або двома: <code>-5 -4</code>.\nВи не там, де зазвичай ({place})? Напишіть назву пункту перед числом.'
+  },
+  'yard.saved': {
+    en: '✅ Saved: <b>{t}°</b> · {place}, {time}',
+    ru: '✅ Записал: <b>{t}°</b> · {place}, {time}',
+    uk: '✅ Записав: <b>{t}°</b> · {place}, {time}'
+  },
+  'yard.fc': {
+    en: 'Our forecast for this time: {fc}° (yours {d}°)',
+    ru: 'Наш прогноз на это время: {fc}° (у вас {d}°)',
+    uk: 'Наш прогноз на цей час: {fc}° (у вас {d}°)'
+  },
+  'yard.station': {
+    en: 'Station {id} ({km} km) at this time: {st}° (yours {d}°)',
+    ru: 'Станция {id} ({km} км) на это время: {st}° (у вас {d}°)',
+    uk: 'Станція {id} ({km} км) на цей час: {st}° (у вас {d}°)'
+  },
+  'yard.stationLast': {
+    en: 'Station {id} ({km} km), latest report {time}: {st}°. I will compare when the next one comes, see /yard',
+    ru: 'Станция {id} ({km} км), последняя сводка {time}: {st}°. Сравню, когда придёт следующая, смотрите /yard',
+    uk: 'Станція {id} ({km} км), останнє зведення {time}: {st}°. Порівняю, коли прийде наступне, дивіться /yard'
+  },
+  'yard.stationNone': {
+    en: 'Station {id}: no reports yet, I will compare later, see /yard',
+    ru: 'Станция {id}: сводок пока нет, сравню позже, смотрите /yard',
+    uk: 'Станція {id}: зведень поки немає, порівняю пізніше, дивіться /yard'
+  },
+  'yard.count': {
+    en: 'Readings: {n}. Summary: /yard',
+    ru: 'Замеров: {n}. Сводка: /yard',
+    uk: 'Замірів: {n}. Підсумок: /yard'
+  },
+  'yard.noPlace': {
+    en: 'I did not find “{word}” near {place}. Write the name differently or just the number.',
+    ru: 'Не нашёл «{word}» рядом с пунктом {place}. Напишите название иначе или только число.',
+    uk: 'Не знайшов «{word}» поруч із пунктом {place}. Напишіть назву інакше або тільки число.'
+  },
+  'yard.noSub': {
+    en: 'Set your location first: /location',
+    ru: 'Сначала задайте место: /location',
+    uk: 'Спершу задайте місце: /location'
+  },
+  'yard.oldTime': {
+    en: 'That time is more than 18 hours ago, I did not save it.',
+    ru: 'Это время больше 18 часов назад, не записал.',
+    uk: 'Цей час понад 18 годин тому, не записав.'
+  },
+  'yard.empty': {
+    en: 'No readings yet. Reply to a reminder with a number, e.g. -3.',
+    ru: 'Замеров пока нет. Ответьте на напоминание числом, например -3.',
+    uk: 'Замірів поки немає. Дайте відповідь на нагадування числом, наприклад -3.'
+  },
+  'yard.off': {
+    en: 'Thermometer reminders are off. Turn on: /yard on',
+    ru: 'Напоминания о замерах выключены. Включить: /yard on',
+    uk: 'Нагадування про заміри вимкнено. Увімкнути: /yard on'
+  },
+  'yard.on': {
+    en: 'Thermometer reminders are on: {times}.',
+    ru: 'Напоминания о замерах включены: {times}.',
+    uk: 'Нагадування про заміри увімкнено: {times}.'
+  },
+  'yard.head': {
+    en: '🌡 <b>Thermometer readings: {n}</b>',
+    ru: '🌡 <b>Замеры градусника: {n}</b>',
+    uk: '🌡 <b>Заміри термометра: {n}</b>'
+  },
+  'yard.sumStation': {
+    en: 'Yard vs station {id}: <b>{d}°</b> on average ({n}); morning {am}, evening {pm}',
+    ru: 'Двор к станции {id}: <b>{d}°</b> в среднем ({n}); утром {am}, вечером {pm}',
+    uk: 'Двір до станції {id}: <b>{d}°</b> у середньому ({n}); вранці {am}, увечері {pm}'
+  },
+  'yard.sumFc': {
+    en: 'Yard vs our forecast: <b>{d}°</b> on average ({n}); morning {am}, evening {pm}',
+    ru: 'Двор к нашему прогнозу: <b>{d}°</b> в среднем ({n}); утром {am}, вечером {pm}',
+    uk: 'Двір до нашого прогнозу: <b>{d}°</b> у середньому ({n}); вранці {am}, увечері {pm}'
+  },
+  'yard.none': {
+    en: 'none yet',
+    ru: 'нет',
+    uk: 'немає'
+  },
+  'yard.sign': {
+    en: '<i>Plus means your yard is warmer. In brackets: how many readings.</i>',
+    ru: '<i>Плюс значит у вас теплее. В скобках число замеров.</i>',
+    uk: '<i>Плюс означає, що у вас тепліше. У дужках кількість замірів.</i>'
+  },
+  'yard.row': {
+    en: '{dm} {hm} {place}: <b>{t}°</b> · station {st}° · forecast {fc}°',
+    ru: '{dm} {hm} {place}: <b>{t}°</b> · станция {st}° · прогноз {fc}°',
+    uk: '{dm} {hm} {place}: <b>{t}°</b> · станція {st}° · прогноз {fc}°'
   }
 };
 

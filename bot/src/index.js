@@ -64,6 +64,8 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(runCronCheck(env));
     const d = new Date(event.scheduledTime || Date.now());
+    // v1.74.0: the admin's thermometer reminder, 07:30 and 19:30 Kyiv time.
+    ctx.waitUntil(runYardReminder(env, d.getTime()));
     // 04:00 UTC — обновляем публичный рейтинг точности моделей
     // (forecast'ы за +1/+2 дня на все локации в registry).
     if (d.getUTCHours() === 4 && d.getUTCMinutes() < 30) {
@@ -153,6 +155,12 @@ async function processUpdate(update, env) {
     // Парсинг команды: "/cmd@BotName arg1 arg2" → { cmd, args }
     const parsed = parseCommand(text);
     if (!parsed) {
+      // v1.74.0: a short number from the admin in a private chat is a yard
+      // thermometer reading (see YARD THERMOMETER LOG). Edits are not new readings.
+      if (update.message && chatType === 'private' && String(userId) === String(env.ADMIN_USER_ID)) {
+        const reading = parseYardReading(text);
+        if (reading) return handleYardReading(env, chatId, reading);
+      }
       // Не команда — для будущей фазы (диалог с ботом). Пока тихо.
       return;
     }
@@ -189,6 +197,7 @@ async function processUpdate(update, env) {
         case '/admin_addrule':   return handleAdminAddRule(env, chatId, args);
         case '/admin_clearrules':return handleAdminClearRules(env, chatId);
         case '/admin_cooldowns': return handleAdminCooldowns(env, chatId, args);
+        case '/yard':            return handleYard(env, chatId, args);
       }
     }
 
@@ -283,7 +292,8 @@ async function handleHelp(env, chatId, isAdmin) {
       `<code>/admin_summary_test [base|full|chat_id]</code> — прислать утреннюю сводку прямо сейчас\n` +
       `<code>/admin_addrule &lt;тип&gt; [параметры]</code> — добавить правило себе\n` +
       `<code>/admin_clearrules</code> — удалить все свои правила\n` +
-      `<code>/admin_cooldowns [chat_id]</code> — показать когда сработают правила (по умолч. свой)`;
+      `<code>/admin_cooldowns [chat_id]</code> — показать когда сработают правила (по умолч. свой)\n` +
+      `<code>/yard</code>: сводка замеров градусника; <code>/yard off</code> и <code>/yard on</code> выключают и включают напоминания`;
   }
 
   return sendMessage(env, chatId, text, { parse_mode: 'HTML' });
@@ -4134,6 +4144,287 @@ async function placeName(env, lat, lon, rawLang) {
     console.error('placeName:', e);
     return null;
   }
+}
+
+// ============================================================
+// YARD THERMOMETER LOG (v1.74.0)
+// ============================================================
+// The admin checks his own yard thermometers twice a day. The bot reminds
+// him at 07:30 and 19:30 Kyiv time, takes a short reply ("-3", "-5 -4",
+// "<place> -3", "7:30 -5") and keeps it next to the nearest SYNOP station
+// and the Smart forecast that the site and the widget showed for that
+// minute. The log answers one question: is his yard steadily warmer or
+// colder than the station, so that a correction of his own on top of the
+// station correction would help. Admin only, private chat only.
+
+const YARD_TZ = 'Europe/Kyiv';
+const YARD_REMIND = ['07:30', '19:30'];
+const YARD_MAX = 500;                       // about 8 months at 2 a day
+const YARD_PLACE_TTL_S = 365 * 86400;
+const YARD_BOX_DEG = 0.6;                   // a named place lies this close to the saved one
+const YARD_GAP_MS = 3.5 * 3600000;          // two reports around a reading, at most this far apart
+const YARD_FILL_DAYS = 30;                  // ogimet keeps reports for a month or so
+const YARD_STOP = /^(градус|термометр|degree)|^(было|был|была|була|було|сейчас|зараз|утром|утро|вечером|вечер|ранком|ранок|вечір|увечері|дворе|дворі|показывает|показує|and|now|morning|evening|yard)$/;
+
+// Wall clock of Kyiv: { date: "2026-12-18", hm: "07:30", dm: "18.12" }.
+function yardClock(ms) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: YARD_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(new Date(ms));
+  const g = (k) => (parts.find(p => p.type === k) || {}).value;
+  return { date: `${g('year')}-${g('month')}-${g('day')}`, hm: `${g('hour')}:${g('minute')}`, dm: `${g('day')}.${g('month')}` };
+}
+
+// The moment of "hh:mm" on Kyiv's clock, the latest one not after now
+// (a few minutes of slack), or null when that is more than 18 hours ago.
+function yardMomentOf(hm, now) {
+  const c = yardClock(now);
+  const offset = Date.parse(`${c.date}T${c.hm}:00Z`) - Math.floor(now / 60000) * 60000;
+  let ms = Date.parse(`${c.date}T${hm}:00Z`) - offset;
+  if (ms > now + 5 * 60000) ms -= 86400000;
+  return (now - ms <= 18 * 3600000) ? ms : null;
+}
+
+// "-3", "минус 3", "-5 и -4", "<place> -3", "в 7:30 -5", "-2,5°C":
+// { temps, place, hm } or null for anything else (a question, a sentence).
+function parseYardReading(text) {
+  let s = String(text || '').trim();
+  if (!s || s.length > 60 || s.startsWith('/')) return null;
+  s = s.toLowerCase()
+    .replace(/[\u2212\u2013\u2014]/g, '-')
+    .replace(/(минус|мінус)\s*/g, '-')
+    .replace(/плюс\s*/g, '+');
+  let hm = null;
+  s = s.replace(/(^|[^\d])([01]?\d|2[0-3]):([0-5]\d)(?!\d)/, (m, pre, h, mi) => {
+    hm = `${h.padStart(2, '0')}:${mi}`;
+    return `${pre} `;
+  });
+  const temps = [];
+  s = s.replace(/[-+]?\d{1,2}(?:[.,]\d)?/g, (m) => { temps.push(Number(m.replace(',', '.'))); return ' '; });
+  if (temps.length < 1 || temps.length > 2) return null;
+  if (temps.some(v => !Number.isFinite(v) || v < -50 || v > 50)) return null;
+  if (/\d/.test(s)) return null;
+  const words = (s.match(/\p{L}[\p{L}'-]*/gu) || []).filter(w => w.length >= 3 && !YARD_STOP.test(w));
+  if (words.length > 2) return null;
+  return { temps, place: words.length ? words.join(' ') : null, hm };
+}
+
+// { name, lat, lon } of a settlement called `word` near the saved point,
+// from OpenStreetMap (Nominatim search in a box around it), or null.
+async function yardPlace(env, word, sub) {
+  const key = `yardplace:${word.toLowerCase()}`;
+  const hit = await env.STATS.get(key, { type: 'json' });
+  if (hit && typeof hit.lat === 'number') return hit;
+  if (!weatherNowValidCoords(sub.lat, sub.lon)) return null;
+  const box = [sub.lon - YARD_BOX_DEG, sub.lat + YARD_BOX_DEG, sub.lon + YARD_BOX_DEG, sub.lat - YARD_BOX_DEG];
+  const q = new URLSearchParams({
+    q: word, format: 'jsonv2', limit: '1', bounded: '1', featureType: 'settlement',
+    viewbox: box.map(v => v.toFixed(2)).join(','), 'accept-language': placeLang(sub.lang || 'ru')
+  });
+  const r = await fetch(`https://nominatim.openstreetmap.org/search?${q}`, {
+    headers: { 'User-Agent': PLACE_UA, 'Accept': 'application/json' },
+    signal: AbortSignal.timeout(4000)
+  });
+  if (!r.ok) return null;
+  const list = await r.json();
+  const x = Array.isArray(list) ? list[0] : null;
+  if (!x) return null;
+  const place = {
+    name: String(x.name || word).slice(0, 60),
+    lat: Math.round(Number(x.lat) * 1000) / 1000,
+    lon: Math.round(Number(x.lon) * 1000) / 1000
+  };
+  if (!weatherNowValidCoords(place.lat, place.lon)) return null;
+  await env.STATS.put(key, JSON.stringify(place), { expirationTtl: YARD_PLACE_TTL_S });
+  return place;
+}
+
+// The Smart temperature at a moment, between the hours around it, as the
+// site and the widget show it (station correction included).
+function yardForecastAt(fc, ms) {
+  const h = fc && fc.hourly;
+  if (!h || !Array.isArray(h.time) || !h.time.length || !Array.isArray(h.temperature_2m)) return null;
+  const off = (typeof fc.utcOffsetSec === 'number') ? fc.utcOffsetSec : 0;
+  const x = (ms + off * 1000 - Date.parse(`${h.time[0]}:00Z`)) / 3600000;
+  const i = Math.floor(x);
+  if (!(i >= 0) || i >= h.time.length) return null;
+  const a = h.temperature_2m[i], b = h.temperature_2m[i + 1], f = x - i;
+  if (typeof a !== 'number') return null;
+  if (typeof b !== 'number') return f < 0.02 ? a : null;
+  return a + (b - a) * f;
+}
+
+// The station's temperature at a moment, between the two reports around it
+// (reports: Map ms -> t from parseSynopAll), or null.
+function yardStationAt(reports, ms) {
+  let before = null, after = null;
+  for (const [raw, t] of reports) {
+    const r = stationHourMs(raw);
+    if (r == null) continue;
+    if (r <= ms && (!before || r > before.ms)) before = { ms: r, t };
+    if (r >= ms && (!after || r < after.ms)) after = { ms: r, t };
+  }
+  if (!before || !after) return null;
+  if (after.ms === before.ms) return before.t;
+  if (after.ms - before.ms > YARD_GAP_MS) return null;
+  return before.t + (after.t - before.t) * (ms - before.ms) / (after.ms - before.ms);
+}
+
+async function yardReports(stationId, fromMs, toMs) {
+  const url = `https://www.ogimet.com/cgi-bin/getsynop?block=${stationId}`
+    + `&begin=${ogimetStamp(Math.floor(fromMs / 3600000) * 3600000)}&end=${ogimetStamp(Math.ceil(toMs / 3600000) * 3600000)}`;
+  const r = await stationFetch(url, 6000);
+  if (!r.ok) return new Map();
+  return parseSynopAll(await r.text(), stationId);
+}
+
+function yardFmt(v, lang, signed = false) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return '?';
+  const r = Math.round(v * 10) / 10;
+  const s = (signed && r > 0 ? '+' : '') + r.toFixed(Math.abs(r % 1) > 0.001 ? 1 : 0);
+  return (lang === 'ru' || lang === 'uk') ? s.replace('.', ',') : s;
+}
+
+async function yardLoad(env, chatId) {
+  const v = await env.STATS.get(`yard:${chatId}`, { type: 'json' });
+  return Array.isArray(v) ? v : [];
+}
+
+async function yardSave(env, chatId, log) {
+  await env.STATS.put(`yard:${chatId}`, JSON.stringify(log.slice(-YARD_MAX)));
+}
+
+// Cron: the reminder at 07:30 and 19:30 Kyiv time, unless switched off.
+async function runYardReminder(env, whenMs) {
+  try {
+    const chatId = env.ADMIN_USER_ID;
+    if (!chatId) return;
+    const slot = Math.round(whenMs / 1800000) * 1800000;
+    if (!YARD_REMIND.includes(yardClock(slot).hm)) return;
+    if (await env.STATS.get(`yard:off:${chatId}`)) return;
+    const sub = await env.SUBSCRIPTIONS.get(`sub:${chatId}`, { type: 'json' });
+    const lang = sub?.lang || 'ru';
+    await sendMessage(env, chatId, t('yard.remind', lang, { place: esc(sub?.name || '') }), { parse_mode: 'HTML' });
+  } catch (e) {
+    console.error('yard reminder:', e);
+  }
+}
+
+// A reading from the admin: save it and answer with the forecast and the
+// station for the same moment (or the station's latest report so far).
+async function handleYardReading(env, chatId, reading) {
+  const sub = await env.SUBSCRIPTIONS.get(`sub:${chatId}`, { type: 'json' });
+  const lang = sub?.lang || 'ru';
+  if (!sub || !weatherNowValidCoords(sub.lat, sub.lon)) return sendMessage(env, chatId, t('yard.noSub', lang));
+  const now = Date.now();
+  const ms = reading.hm ? yardMomentOf(reading.hm, now) : now;
+  if (ms == null) return sendMessage(env, chatId, t('yard.oldTime', lang));
+  const word = reading.place || sub.name;
+  let place = word ? await yardPlace(env, word, sub).catch(() => null) : null;
+  if (!place && reading.place) {
+    return sendMessage(env, chatId, t('yard.noPlace', lang, { word: esc(reading.place), place: esc(sub.name || '') }), { parse_mode: 'HTML' });
+  }
+  if (!place) place = { name: sub.name || '', lat: sub.lat, lon: sub.lon };
+  const tm = reading.temps.reduce((a, v) => a + v, 0) / reading.temps.length;
+  const st = nearbyStations(place.lat, place.lon, 1)[0] || null;
+  const [fc, reports] = await Promise.all([
+    fetchWeather(place.lat, place.lon, { source: 'smart' }, env).catch(() => null),
+    st ? yardReports(st.id, ms - 4 * 3600000, now).catch(() => new Map()) : Promise.resolve(new Map())
+  ]);
+  const rec = {
+    ms, t: reading.temps, tm: weatherNowRound1(tm),
+    place: place.name, lat: place.lat, lon: place.lon,
+    fc: weatherNowRound1(yardForecastAt(fc, ms)),
+    st: st ? st.id : null, stKm: st ? Math.round(st.distKm) : null,
+    stT: weatherNowRound1(yardStationAt(reports, ms))
+  };
+  const log = await yardLoad(env, chatId);
+  log.push(rec);
+  await yardSave(env, chatId, log);
+
+  const lines = [t('yard.saved', lang, { t: reading.temps.map(v => yardFmt(v, lang)).join(' / '), place: esc(rec.place), time: yardClock(ms).hm })];
+  if (rec.fc != null) lines.push(t('yard.fc', lang, { fc: yardFmt(rec.fc, lang), d: yardFmt(rec.tm - rec.fc, lang, true) }));
+  if (st && rec.stT != null) {
+    lines.push(t('yard.station', lang, { id: st.id, km: rec.stKm, st: yardFmt(rec.stT, lang), d: yardFmt(rec.tm - rec.stT, lang, true) }));
+  } else if (st) {
+    let last = null;
+    for (const [raw, v] of reports) {
+      const r = stationHourMs(raw);
+      if (r != null && (!last || r > last.ms)) last = { ms: r, t: v };
+    }
+    lines.push(last
+      ? t('yard.stationLast', lang, { id: st.id, km: rec.stKm, time: yardClock(last.ms).hm, st: yardFmt(last.t, lang) })
+      : t('yard.stationNone', lang, { id: st.id }));
+  }
+  lines.push(t('yard.count', lang, { n: log.length }));
+  return sendMessage(env, chatId, lines.join('\n'), { parse_mode: 'HTML' });
+}
+
+// Mean of yard minus reference over the records that have both, split by
+// morning (before 14:00 Kyiv) and evening: { all, n, am, pm }.
+function yardSummary(log, ref) {
+  const pick = (rows) => {
+    const d = rows.filter(r => typeof r[ref] === 'number' && typeof r.tm === 'number').map(r => r.tm - r[ref]);
+    return d.length ? { mean: d.reduce((a, v) => a + v, 0) / d.length, n: d.length } : null;
+  };
+  const am = log.filter(r => Number(yardClock(r.ms).hm.slice(0, 2)) < 14);
+  const pm = log.filter(r => Number(yardClock(r.ms).hm.slice(0, 2)) >= 14);
+  return { all: pick(log), am: pick(am), pm: pick(pm) };
+}
+
+// /yard: the summary and the last readings. /yard off, /yard on: the reminders.
+async function handleYard(env, chatId, args) {
+  const sub = await env.SUBSCRIPTIONS.get(`sub:${chatId}`, { type: 'json' });
+  const lang = sub?.lang || 'ru';
+  const a = String(args || '').trim().toLowerCase();
+  if (a === 'off') {
+    await env.STATS.put(`yard:off:${chatId}`, '1');
+    return sendMessage(env, chatId, t('yard.off', lang));
+  }
+  if (a === 'on') {
+    await env.STATS.delete(`yard:off:${chatId}`);
+    return sendMessage(env, chatId, t('yard.on', lang, { times: YARD_REMIND.join(', ') }));
+  }
+  const log = await yardLoad(env, chatId);
+  if (!log.length) return sendMessage(env, chatId, t('yard.empty', lang));
+
+  // Station values that were not in yet when the reading came.
+  const now = Date.now();
+  const todo = log.filter(r => r.stT == null && r.st && now - r.ms < YARD_FILL_DAYS * 86400000);
+  let filled = false;
+  for (const id of [...new Set(todo.map(r => r.st))]) {
+    const rows = todo.filter(r => r.st === id);
+    const from = Math.min(...rows.map(r => r.ms)) - 4 * 3600000;
+    const to = Math.min(now, Math.max(...rows.map(r => r.ms)) + 4 * 3600000);
+    const reports = await yardReports(id, from, to).catch(() => new Map());
+    for (const r of rows) {
+      const v = weatherNowRound1(yardStationAt(reports, r.ms));
+      if (v != null) { r.stT = v; filled = true; }
+    }
+  }
+  if (filled) await yardSave(env, chatId, log);
+
+  const part = (s) => s ? `${yardFmt(s.mean, lang, true)}° (${s.n})` : t('yard.none', lang);
+  const line = (key, s, extra = {}) => s.all
+    ? t(key, lang, { ...extra, d: yardFmt(s.all.mean, lang, true), n: s.all.n, am: part(s.am), pm: part(s.pm) })
+    : null;
+  const ids = [...new Set(log.map(r => r.st).filter(Boolean))];
+  const lines = [t('yard.head', lang, { n: log.length })];
+  const sSt = line('yard.sumStation', yardSummary(log, 'stT'), { id: ids.join(', ') || '?' });
+  const sFc = line('yard.sumFc', yardSummary(log, 'fc'));
+  if (sSt) lines.push(sSt);
+  if (sFc) lines.push(sFc);
+  lines.push(t('yard.sign', lang), '');
+  for (const r of log.slice(-10)) {
+    const c = yardClock(r.ms);
+    lines.push(t('yard.row', lang, {
+      dm: c.dm, hm: c.hm, place: esc(r.place || ''),
+      t: (r.t || []).map(v => yardFmt(v, lang)).join(' / '),
+      st: yardFmt(r.stT, lang), fc: yardFmt(r.fc, lang)
+    }));
+  }
+  return sendMessage(env, chatId, lines.join('\n'), { parse_mode: 'HTML' });
 }
 
 export class WeatherNow extends WorkerEntrypoint {
