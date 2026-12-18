@@ -2420,7 +2420,9 @@ function averageHourlyMultiModel(hourly, models, smartCfg = null) {
     { base: 'precipitation_probability', aggregate: 'mean', smart: 'precMean' },
     { base: 'weather_code', aggregate: 'max' },
     { base: 'wind_speed_10m', aggregate: 'mean' },
-    { base: 'wind_gusts_10m', aggregate: 'max' },
+    // v1.73.1: gusts are the mean over the models, as on the site. The max let
+    // one model decide: on 18.12.2026 GFS gave 13 m/s while the others gave 7-9.
+    { base: 'wind_gusts_10m', aggregate: 'mean' },
     { base: 'wind_direction_10m', aggregate: 'first' },
     { base: 'cape', aggregate: 'mean' },
     { base: 'lifted_index', aggregate: 'mean' }
@@ -2883,6 +2885,19 @@ function evaluateRule(rule, fc, sub) {
 // whenStr перенесён в bot/src/i18n.js → tWhenStr(isoTime, utcOffsetSec, lang).
 // TZ-fix v1.42.4 учтён там же.
 
+// v1.73.1: the header's code agrees with the precipitation block below it.
+// weather_code is the max over the models, so on 18.12.2026 one model's trace
+// of snow (JMA, 0.03 mm) put "Snow" above "No snow expected", and the station
+// saw no snow. A snow code counts only with the millimetres the block needs
+// for a snow window (0.05); otherwise the hour is cloudy. Rain codes keep the
+// v1.62.1 rule: the block reports light precipitation now on the code alone.
+function summaryNowCode(wc, mm) {
+  if (wc == null) return wc;
+  const snowCode = (wc >= 71 && wc <= 77) || (wc >= 85 && wc <= 86);
+  if (snowCode && !(typeof mm === 'number' && mm >= 0.05)) return 3;
+  return wc;
+}
+
 // Сводка утра. Базовая часть всегда есть. Дополнительные секции включаются через rule.sections:
 //   { wind, precip, astro, storm, feels, tomorrow } — булевые флаги.
 // Если sections не задан (legacy-правила) — поведение как раньше (только базовая инфа).
@@ -2905,7 +2920,9 @@ function buildMorningSummary(sub, rule, fc) {
   // суровый» код за полные сутки: ночной дождь держал «🌧 Дождь» в шапке весь
   // день рядом с «✓ Дождя не ожидается» ниже (Стас поймал это противоречие).
   const nowWc = hourly.weather_code?.[nowIdx];
-  const wc = (nowWc != null) ? nowWc : daily.weather_code?.[0];
+  const wc = (nowWc != null)
+    ? summaryNowCode(nowWc, hourly.precipitation?.[nowIdx])
+    : daily.weather_code?.[0];
   const condLabel = tWeatherCodeLabel(wc, lang);
 
   const lines = [
