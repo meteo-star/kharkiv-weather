@@ -21,7 +21,8 @@ const code =
   slice(bot, 'function smartStatsFromRecords', '// Обновляет accuracy-records для точки') +
   slice(bot, 'const MODEL_TO_SRCID', 'const _smartCfgCache') +
   slice(bot, 'function averageHourlyMultiModel', 'function averageMinutely15MultiModel') +
-  slice(bot, 'function findFirstWetMinutely', 'function buildMorningSummary');
+  slice(bot, 'function findFirstWetMinutely', 'function buildMorningSummary') +
+  slice(bot, '// Тип осадков по WMO weather_code', 'function buildWindBlock');
 
 const mod = new Function(`
   // — стабы i18n/утилит (evaluateRule использует только для текстов сообщений) —
@@ -32,7 +33,8 @@ const mod = new Function(`
   const esc = (s) => String(s);
   ${code};
   return { precipThresholds, smartStatsFromRecords, smartEffBias, smartWeightsWorker,
-           weightedMedianWorker, averageHourlyMultiModel, averageDailyMultiModel, evaluateRule };
+           weightedMedianWorker, averageHourlyMultiModel, averageDailyMultiModel, evaluateRule,
+           summaryNowCode, buildPrecipBlock };
 `)();
 
 let failed = 0;
@@ -165,6 +167,38 @@ assert(r6 && r6.fired === false, 'precip_soon с ensP=0: not fired');
 // (е) temp_below не задет (другие правила не трогали)
 const r7 = mod.evaluateRule({ type: 'temp_below', threshold: 25 }, mkFc(null), sub);
 assert(r7 && r7.fired === true, 'temp_below: работает как раньше (20 < 25)');
+
+// ───────────── 3. Morning summary: header and gusts (v1.73.1) ─────────────
+// 18.12.2026 07:00: JMA alone gave snow 71 with 0.03 mm, the Smart median was 0,
+// GFS alone gave 13 m/s gusts. The header said "Snow" above "No snow expected".
+{
+  const h = { time: ['2026-12-18T07:00', '2026-12-18T08:00'] };
+  for (const m of MODELS) {
+    h[`temperature_2m_${m}`] = [-4, -4];
+    h[`apparent_temperature_${m}`] = [-8, -8];
+    h[`precipitation_${m}`] = m === 'jma_seamless' ? [0.03, 0.03] : [0, 0];
+    h[`precipitation_probability_${m}`] = [10, 10];
+    h[`weather_code_${m}`] = m === 'jma_seamless' ? [71, 71] : [3, 3];
+    h[`wind_speed_10m_${m}`] = [4, 4];
+    h[`wind_gusts_10m_${m}`] = m === 'gfs_seamless' ? [13, 13]
+      : (m === 'jma_seamless' || m === 'ecmwf_aifs025_single') ? [null, null] : [8, 8];
+    h[`wind_direction_10m_${m}`] = [200, 200];
+  }
+  const agg = mod.averageHourlyMultiModel(h, MODELS);
+  assert(agg.weather_code[0] === 71, 'weather_code stays the max over the models (71)');
+  assert(approx(agg.wind_gusts_10m[0], (13 + 8 * 5) / 6), 'gusts: mean over the models that have them, not the GFS max',
+    String(agg.wind_gusts_10m[0]));
+  const pm = agg.precipitation[0];
+  assert(mod.summaryNowCode(agg.weather_code[0], pm) === 3, 'header: snow code with a trace below 0.05 mm shows cloudy', `mm=${pm}`);
+  const block = mod.buildPrecipBlock(agg, 0, 2, 50, { precipitation_sum: [0] }, 'ru', true);
+  assert(/block\.precip\.noSnow/.test(block), 'the block below says no snow, so header and block agree');
+  assert(mod.summaryNowCode(71, 0.3) === 71, 'header: real snow (0.3 mm) stays snow');
+  assert(mod.summaryNowCode(73, null) === 3, 'header: snow code with no millimetres shows cloudy');
+  assert(mod.summaryNowCode(51, 0) === 51, 'header: drizzle code keeps the v1.62.1 rule');
+  assert(mod.summaryNowCode(3, 0) === 3 && mod.summaryNowCode(null, 0) === null, 'header: dry and missing codes unchanged');
+  const snowy = mod.buildPrecipBlock({ ...agg, precipitation: [0.3, 0.3] }, 0, 2, 50, { precipitation_sum: [0] }, 'ru', true);
+  assert(/block\.precip\.snow:/.test(snowy) && mod.summaryNowCode(71, 0.3) === 71, 'real snow: header snow and the block gives a snow window');
+}
 
 console.log(failed === 0 ? '\n✅ Все проверки пройдены' : `\n❌ Провалено: ${failed}`);
 process.exitCode = failed === 0 ? 0 : 1;
