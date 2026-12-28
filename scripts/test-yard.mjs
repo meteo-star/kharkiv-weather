@@ -106,22 +106,50 @@ const subs = new Map([['sub:151', JSON.stringify({ name: 'Высокий', lat: 
 const SUBS = { get: async (k, o) => { const v = subs.get(k); return v == null ? null : JSON.parse(v); } };
 const env = { ADMIN_USER_ID: '151', STATS: KV, SUBSCRIPTIONS: SUBS };
 
+// The Smart forecast around a moment: the same temperature in every hour.
+const fcAt = (ms, temp, offH = 2) => {
+  const h0 = Math.floor(ms / 3600000) * 3600000 + offH * 3600000;
+  return { utcOffsetSec: offH * 3600, hourly: {
+    time: [-1, 0, 1, 2].map(k => new Date(h0 + k * 3600000).toISOString().slice(0, 16)),
+    temperature_2m: [temp, temp, temp, temp]
+  } };
+};
+const evening = Date.UTC(2026, 11, 18, 17, 30);   // 19:30 EET
+
 sent.length = 0;
+stub.fc = fcAt(winter, -7);
 await mod.runYardReminder(env, winter);
-assert(sent.length === 1 && sent[0].chatId === '151' && sent[0].text.includes('Замер градусника') && sent[0].text.includes('Высокий'),
-  'reminder at 07:30 Kyiv goes to the admin');
-await mod.runYardReminder(env, Date.UTC(2026, 11, 18, 17, 30));
-assert(sent.length === 2, 'reminder at 19:30 Kyiv');
-await mod.runYardReminder(env, Date.UTC(2026, 11, 18, 6, 0));
-await mod.runYardReminder(env, Date.UTC(2026, 11, 18, 5, 0));
-assert(sent.length === 2, 'no reminder at 08:00 or 07:00');
+assert(sent.length === 1 && sent[0].chatId === '151' && sent[0].text.includes('Замер градусника')
+  && sent[0].text.includes('мороз от -5°') && sent[0].text.includes('Высокий'),
+  'frost at 07:30 Kyiv: the reminder goes to the admin', sent[0] && sent[0].text.split('\n')[1]);
+stub.fc = fcAt(evening, -7);
+await mod.runYardReminder(env, evening);
+assert(sent.length === 2, 'frost at 19:30 Kyiv: reminder');
+for (const [temp, want, name] of [[0, 0, 'no reminder at 0'], [-4.4, 0, 'no reminder at -4.4 (the widget shows -4)'],
+  [-4.6, 1, 'reminder at -4.6 (the widget shows -5)'], [-5, 1, 'reminder at -5'], [-15, 1, 'reminder at -15']]) {
+  const n = sent.length;
+  stub.fc = fcAt(winter, temp);
+  await mod.runYardReminder(env, winter);
+  assert(sent.length - n === want, name);
+}
+let n0 = sent.length;
+stub.fc = null;
+await mod.runYardReminder(env, winter);
+assert(sent.length === n0, 'no forecast: no reminder, no crash');
+for (const ms of [Date.UTC(2026, 11, 18, 6, 0), Date.UTC(2026, 11, 18, 5, 0)]) {
+  stub.fc = fcAt(ms, -7);
+  await mod.runYardReminder(env, ms);
+}
+assert(sent.length === n0, 'frost at 08:00 or 07:00: no reminder, not the hour');
+stub.fc = fcAt(summer, -7, 3);
 await mod.runYardReminder(env, summer);
-assert(sent.length === 3, 'summer time: 07:30 Kyiv is 04:30 UTC');
+assert(sent.length === n0 + 1, 'summer time: 07:30 Kyiv is 04:30 UTC');
+stub.fc = fcAt(winter, -7);
 await mod.runYardReminder(env, winter + 40 * 1000);
-assert(sent.length === 4, 'a cron tick a little late still counts');
+assert(sent.length === n0 + 2, 'a cron tick a little late still counts');
 kv.set('yard:off:151', '1');
 await mod.runYardReminder(env, winter);
-assert(sent.length === 4, '/yard off: no reminder');
+assert(sent.length === n0 + 2, '/yard off: no reminder in frost either');
 kv.delete('yard:off:151');
 
 // ---------- 5. Saving a reading ----------
@@ -136,6 +164,9 @@ globalThis.fetch = async (url) => {
     : /буд/i.test(q) ? [{ name: 'Буды', lat: '49.8921', lon: '36.0241' }] : [];
   return { ok: true, json: async () => hit };
 };
+// A fixed clock (09:36 Kyiv): the expected numbers depend on the minute.
+const realNow = Date.now;
+Date.now = () => Date.UTC(2026, 11, 18, 7, 36);
 const nowMs = Date.now();
 const hourMs = Math.floor(nowMs / 3600000) * 3600000;
 const iso = (ms) => new Date(ms + 7200000).toISOString().slice(0, 16);
@@ -198,18 +229,19 @@ log = await mod.yardLoad(env, '151');
 assert(log.every(r => typeof r.stT === 'number'), '/yard fills the station values that came later', log.map(r => r.stT).join(' '));
 const txt = sent[0].text;
 assert(txt.includes('Замеры градусника: 2') && txt.includes('Против станции 34300: <b>у вас холоднее на 0,5°</b>')
-  && txt.includes('Против нашего прогноза') && /(утром|вечером) холоднее на 0,5° \(2\)/.test(txt) && (txt.match(/станция /g) || []).length === 2, '/yard summary and rows', txt.replace(/\n/g, ' | '));
+  && txt.includes('Против нашего прогноза') && txt.includes('утром холоднее на 0,5° (2)') && (txt.match(/станция /g) || []).length === 2, '/yard summary and rows', txt.replace(/\n/g, ' | '));
 const sumSt = mod.yardSummary(log, 'stT');
-assert(sumSt.all.n === 2 && Math.abs(sumSt.all.mean - ((-3 + 3.2) + (-4.5 + 3.2)) / 2) < 1e-9 && ((sumSt.am === null) !== (sumSt.pm === null)),
-  'mean of yard minus station; the readings are all morning or all evening (the hour of the run)', String(sumSt.all.mean));
-assert(/утром нет|вечером нет/.test(txt), 'the empty part of the day says so');
+assert(sumSt.all.n === 2 && Math.abs(sumSt.all.mean - ((-3 + 3.2) + (-4.5 + 3.2)) / 2) < 1e-9 && sumSt.pm === null,
+  'mean of yard minus station, evening empty', String(sumSt.all.mean));
+assert(txt.includes('вечером нет'), 'an empty evening says so');
 
 sent.length = 0;
 await mod.handleYard(env, '151', 'off');
 assert(kv.get('yard:off:151') === '1' && sent[0].text.includes('выключены'), '/yard off');
 await mod.handleYard(env, '151', 'on');
-assert(!kv.has('yard:off:151') && sent[1].text.includes('07:30, 19:30'), '/yard on');
+assert(!kv.has('yard:off:151') && sent[1].text.includes('07:30, 19:30, только в мороз от -5°'), '/yard on');
 
 globalThis.fetch = realFetch;
+Date.now = realNow;
 console.log(failed === 0 ? '\nALL PASS' : `\nFAILED: ${failed}`);
 process.exitCode = failed === 0 ? 0 : 1;

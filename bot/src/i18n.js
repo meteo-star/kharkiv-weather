@@ -1206,9 +1206,9 @@ const DICT = {
 
   // v1.74.0: the admin's yard thermometer log (bot/src/index.js, YARD THERMOMETER LOG).
   'yard.remind': {
-    en: '🌡 <b>Thermometer check</b>\nWhat does it show now? Reply with a number, e.g. <code>-3</code>, or two: <code>-5 -4</code>.\nNot at {place}? Put the place name before the number.',
-    ru: '🌡 <b>Замер градусника</b>\nСколько сейчас показывает? Ответьте числом, например <code>-3</code>, или двумя: <code>-5 -4</code>.\nВы не там, где обычно ({place})? Напишите название пункта перед числом.',
-    uk: '🌡 <b>Замір термометра</b>\nСкільки зараз показує? Дайте відповідь числом, наприклад <code>-3</code>, або двома: <code>-5 -4</code>.\nВи не там, де зазвичай ({place})? Напишіть назву пункту перед числом.'
+    en: '🌡 <b>Thermometer check</b>\nIt is {frost}° or colder now, the readings we still need. What does it show? Reply with a number, e.g. <code>-3</code>, or two: <code>-5 -4</code>.\nNot at {place}? Put the place name before the number.',
+    ru: '🌡 <b>Замер градусника</b>\nСейчас мороз от {frost}°, как раз таких замеров не хватает. Сколько показывает градусник? Ответьте числом, например <code>-3</code>, или двумя: <code>-5 -4</code>.\nВы не там, где обычно ({place})? Напишите название пункта перед числом.',
+    uk: '🌡 <b>Замір термометра</b>\nЗараз мороз від {frost}°, саме таких замірів бракує. Скільки показує термометр? Дайте відповідь числом, наприклад <code>-3</code>, або двома: <code>-5 -4</code>.\nВи не там, де зазвичай ({place})? Напишіть назву пункту перед числом.'
   },
   'yard.saved': {
     en: '✅ Saved: <b>{t}°</b> · {place}, {time}',
@@ -1266,9 +1266,9 @@ const DICT = {
     uk: 'Нагадування про заміри вимкнено. Увімкнути: /yard on'
   },
   'yard.on': {
-    en: 'Thermometer reminders are on: {times}.',
-    ru: 'Напоминания о замерах включены: {times}.',
-    uk: 'Нагадування про заміри увімкнено: {times}.'
+    en: 'Thermometer reminders are on: {times}, only at {frost}° or colder.',
+    ru: 'Напоминания о замерах включены: {times}, только в мороз от {frost}°.',
+    uk: 'Нагадування про заміри увімкнено: {times}, лише в мороз від {frost}°.'
   },
   'yard.head': {
     en: '🌡 <b>Thermometer readings: {n}</b>',

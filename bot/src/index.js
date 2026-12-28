@@ -4149,8 +4149,8 @@ async function placeName(env, lat, lon, rawLang) {
 // ============================================================
 // YARD THERMOMETER LOG (v1.74.0)
 // ============================================================
-// The admin checks his own yard thermometers twice a day. The bot reminds
-// him at 07:30 and 19:30 Kyiv time, takes a short reply ("-3", "-5 -4",
+// The admin checks his own yard thermometers. The bot reminds him at 07:30
+// and 19:30 Kyiv time when it is frosty (YARD_FROST), takes a short reply ("-3", "-5 -4",
 // "<place> -3", "7:30 -5") and keeps it next to the nearest SYNOP station
 // and the Smart forecast that the site and the widget showed for that
 // minute. The log answers one question: is his yard steadily warmer or
@@ -4159,6 +4159,10 @@ async function placeName(env, lat, lon, rawLang) {
 
 const YARD_TZ = 'Europe/Kyiv';
 const YARD_REMIND = ['07:30', '19:30'];
+// v1.74.2: reminders only in frost. By 28.12.2026 the log had 19 readings from
+// -0.5 to +4.3, all within 1 degree of the station, so mild weather is settled;
+// the two readings colder than -4 were 1.4 and 2-3 degrees warmer than it.
+const YARD_FROST = -5;
 const YARD_MAX = 500;                       // about 8 months at 2 a day
 const YARD_PLACE_TTL_S = 365 * 86400;
 const YARD_BOX_DEG = 0.6;                   // a named place lies this close to the saved one
@@ -4320,7 +4324,9 @@ async function yardSave(env, chatId, log) {
   await env.STATS.put(`yard:${chatId}`, JSON.stringify(log.slice(-YARD_MAX)));
 }
 
-// Cron: the reminder at 07:30 and 19:30 Kyiv time, unless switched off.
+// Cron: the reminder at 07:30 and 19:30 Kyiv time, unless switched off, and
+// only when the Smart forecast for that minute, in whole degrees as the widget
+// shows it, is YARD_FROST or colder. No forecast, no reminder.
 async function runYardReminder(env, whenMs) {
   try {
     const chatId = env.ADMIN_USER_ID;
@@ -4329,8 +4335,11 @@ async function runYardReminder(env, whenMs) {
     if (!YARD_REMIND.includes(yardClock(slot).hm)) return;
     if (await env.STATS.get(`yard:off:${chatId}`)) return;
     const sub = await env.SUBSCRIPTIONS.get(`sub:${chatId}`, { type: 'json' });
-    const lang = sub?.lang || 'ru';
-    await sendMessage(env, chatId, t('yard.remind', lang, { place: esc(sub?.name || '') }), { parse_mode: 'HTML' });
+    if (!sub || !weatherNowValidCoords(sub.lat, sub.lon)) return;
+    const temp = yardForecastAt(await fetchWeather(sub.lat, sub.lon, { source: 'smart' }, env), slot);
+    if (temp == null || Math.round(temp) > YARD_FROST) return;
+    const lang = sub.lang || 'ru';
+    await sendMessage(env, chatId, t('yard.remind', lang, { place: esc(sub.name || ''), frost: YARD_FROST }), { parse_mode: 'HTML' });
   } catch (e) {
     console.error('yard reminder:', e);
   }
@@ -4421,7 +4430,7 @@ async function handleYard(env, chatId, args) {
   }
   if (a === 'on') {
     await env.STATS.delete(`yard:off:${chatId}`);
-    return sendMessage(env, chatId, t('yard.on', lang, { times: YARD_REMIND.join(', ') }));
+    return sendMessage(env, chatId, t('yard.on', lang, { times: YARD_REMIND.join(', '), frost: YARD_FROST }));
   }
   const log = await yardLoad(env, chatId);
   if (!log.length) return sendMessage(env, chatId, t('yard.empty', lang));
