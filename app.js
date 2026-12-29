@@ -9554,7 +9554,8 @@ function getForecast(sourceId) {
     const corrected = applyBiasCorrection(copy, sourceId);
     // v1.70.0: Smart near a station also follows the station's latest report;
     // v1.73.0: and first learns from the station how each member does there.
-    return sourceId === 'smart' ? applyStationCorrection(applyStationSkill(corrected)) : corrected;
+    // v1.75.0: then rain or snow again, by the corrected temperature.
+    return applyPrecipType(sourceId === 'smart' ? applyStationCorrection(applyStationSkill(corrected)) : corrected);
   }
   // fallback: avg или BASELINE
   const fb = ACTIVE_FORECAST_BY_MODEL.avg || BASELINE;
@@ -9562,7 +9563,7 @@ function getForecast(sourceId) {
   // Bias применяется только если реальный fetch состоялся (fb === avg).
   // BASELINE — статика, корректировать нечего.
   if (ACTIVE_FORECAST_BY_MODEL.avg) {
-    return applyBiasCorrection(copy, 'avg');
+    return applyPrecipType(applyBiasCorrection(copy, 'avg'));
   }
   return copy;
 }
@@ -10481,39 +10482,33 @@ function showAccuracyAdviceToast(betterSrc) {
   toast._hide = setTimeout(() => toast.classList.remove('show'), 8000);
 }
 
-// v1.41.0: расширенная классификация типа осадков. minutely_15 даёт только мм,
-// поэтому смотрим hourly[NOW_HOUR].wc (WMO weather_code) + .t (температура).
-// 6 категорий: storm / freezing / sleet / snow / drizzle / rain.
-// Sleet — отдельного кода в WMO нет, определяется по граничной температуре
-// (−1..+2°C). Эта зона критична — мокрый снег ≠ обычный снег по поведению на
-// дорогах и одежде. Эвристика «sleet zone» имеет приоритет над weather_code
-// (модель может писать «дождь» при 0.5°C — но физически это слякоть).
+// v1.41.0: the kind of precipitation for the nowcast plate: storm / freezing /
+// sleet / snow / drizzle / rain. minutely_15 gives only millimetres, so the kind
+// comes from the current hour's code and temperature.
+// v1.75.0: rain or snow is already decided in the hour's code (applyPrecipType).
+// Sleet is snow that falls at above zero and melts; before, every hour at
+// -1..+2 was sleet, also with plain rain. The temperature decides only when the
+// hour has no precipitation code.
 function classifyPrecip(wc, temp) {
-  // Гроза — высший приоритет
-  if (wc >= 95 && wc <= 99) return 'storm';
-  // Ледяной дождь / freezing rain / freezing drizzle
+  const kind = precipCodeKind(wc);
+  if (kind === 'storm') return 'storm';
   if (wc === 56 || wc === 57 || wc === 66 || wc === 67) return 'freezing';
-  // Sleet zone — −1..+2°C физически мокрый снег независимо от того что говорит код
-  if (typeof temp === 'number' && temp >= -1 && temp <= 2) return 'sleet';
-  // Снег по коду или по морозу
-  if ((wc >= 71 && wc <= 77) || (wc >= 85 && wc <= 86)) return 'snow';
-  if (typeof temp === 'number' && temp < -1) return 'snow';
-  // Морось
-  if (wc >= 51 && wc <= 55) return 'drizzle';
-  // Дождь по коду или дефолт (тёплая температура)
-  if ((wc >= 61 && wc <= 65) || (wc >= 80 && wc <= 82)) return 'rain';
-  return 'rain';
+  const t = typeof temp === 'number' ? temp : null;
+  if (kind === 'snow') return (t != null && t > 0) ? 'sleet' : 'snow';
+  if (kind === 'rain') return wc <= 55 ? 'drizzle' : 'rain';
+  if (t != null && t <= 0) return 'snow';
+  return (t != null && t <= 1) ? 'sleet' : 'rain';
 }
 
-// Берёт wc + температуру текущего часа из активного прогноза и возвращает
-// один из 6 типов осадков. Используется renderHeroNowcastHint().
+// Берёт wc + температуру текущего часа из прогноза, который сейчас на экране, и
+// возвращает один из 6 типов осадков. Используется renderHeroNowcastHint().
 function precipKindNow() {
   try {
-    const f = (typeof getActiveForecast === 'function') ? getActiveForecast() : null;
+    const f = (typeof getForecast === 'function') ? getForecast(currentSourceId) : null;
     const nowH = (typeof NOW_HOUR === 'number') ? NOW_HOUR : new Date().getHours();
     const todayH = f && f[0] && f[0].hourly && f[0].hourly[nowH];
     if (!todayH) return 'rain';
-    return classifyPrecip(todayH.wc, todayH.t);
+    return classifyPrecip(todayH.wc, typeof todayH.tx === 'number' ? todayH.tx : todayH.t);
   } catch (e) { return 'rain'; }
 }
 // v1.41.0: иконки и CSS-класс для каждого типа осадков. nc-class-* добавляется
@@ -13080,7 +13075,7 @@ setTimeout(clearAppBootstrap, 8000);
 //
 // Текущие "живые" версии указаны в *_CURRENT_VERSION ниже. Всё что
 // меньше или с неизвестной версией под этим префиксом — удаляется.
-const FORECAST_CACHE_CURRENT = 16;
+const FORECAST_CACHE_CURRENT = 17;
 const CLIMATE_CACHE_CURRENT  = 1;
 function cleanupStaleLocalStorage() {
   if (typeof localStorage === 'undefined') return;
@@ -16077,7 +16072,7 @@ function forecastCacheKey(lat, lon) {
   // v12: day.max и day.min для AVG-источника теперь вычисляются по hourly[*].t
   // (max/min) вместо meanOf(daily.tempMax/min) — устраняет расхождение между
   // плиткой дня (9°/5°) и почасовой лентой (которая показывала 11° внутри).
-  return `kw:forecast-cache:${lat.toFixed(2)}_${lon.toFixed(2)}:v16`;
+  return `kw:forecast-cache:${lat.toFixed(2)}_${lon.toFixed(2)}:v17`;
 }
 // v1.54.6: загрузка кэша БЕЗ проверки TTL (raw). Нужна для последнего рубежа в
 // refreshForecast — когда сеть недоступна, протухший прогноз честнее пустого baseline.
@@ -16568,6 +16563,7 @@ function applyBiasCorrection(forecast, srcId) {
         const ratio = range > 0 ? Math.max(0, Math.min(1, (h.t - origMin) / range)) : 0.5;
         const hourBias = bias.tempMin + (bias.tempMax - bias.tempMin) * ratio;
         h.t = Math.round(h.t - hourBias);
+        if (typeof h.tx === 'number') h.tx -= hourBias;
         if (typeof h.feels === 'number') h.feels = Math.round(h.feels - hourBias);
       }
     }
@@ -16676,6 +16672,122 @@ function weightedMean(pairs) {
   return pairs.reduce((s, p) => s + p.v * p.w, 0) / total;
 }
 
+// ============================================================
+// TYPE OF PRECIPITATION: RAIN OR SNOW (v1.75.0)
+// ============================================================
+// The site's mirror of applyPrecipType in bot/src/index.js, where the rule and
+// its backtest are described. Until v1.74.2 one member with a trace of snow
+// made rain at +2 into snow. The functions from here to precipKindCode are the
+// same as in the bot (scripts/test-precip-type.mjs compares them); the hours
+// carry `tx`, the temperature before rounding, only for this decision.
+const SNOW_SHARE_AT_0 = 0.1;
+const SNOW_SHARE_PER_DEG = 0.5;
+const SNOW_CM_PER_MM = 0.7; // Open-Meteo: 0.7 cm of snowfall = 1 mm of water
+const SNOW_TO_RAIN_CODE = { 71: 61, 73: 63, 75: 65, 77: 51, 85: 61, 86: 63 };
+const RAIN_TO_SNOW_CODE = { 63: 73, 65: 75, 81: 73, 82: 75 }; // every other rain code: 71
+
+function precipCodeKind(code) {
+  if (code == null) return null;
+  if (code >= 95 && code <= 99) return 'storm';
+  if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) return 'snow';
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return 'rain';
+  return null;
+}
+
+// Wet-bulb temperature in C from t and the dew point depression (Stull 2011).
+function wetBulbC(t, depression) {
+  const es = (x) => Math.exp(17.625 * x / (243.04 + x));
+  const rh = Math.min(100, Math.max(5, 100 * es(t - Math.max(0, depression)) / es(t)));
+  return t * Math.atan(0.151977 * Math.sqrt(rh + 8.313659)) + Math.atan(t + rh) - Math.atan(rh - 1.676331)
+    + 0.00391838 * Math.pow(rh, 1.5) * Math.atan(0.023101 * rh) - 4.686035;
+}
+
+// members: [{ p: mm, s: snowfall cm, c: weather_code, d: t - dew point }].
+// null when no member has a rain or snow code.
+function precipHourInputs(members) {
+  let water = 0, snowWater = 0, dSum = 0, dN = 0, wetN = 0, snowN = 0, n = 0;
+  let rain = null, snow = null, freezing = false;
+  for (const m of members) {
+    if (typeof m.d === 'number') { dSum += m.d; dN++; }
+    const kind = precipCodeKind(m.c);
+    if (kind === 'rain') rain = Math.max(rain == null ? 0 : rain, m.c);
+    if (kind === 'snow') snow = Math.max(snow == null ? 0 : snow, m.c);
+    if (kind) { wetN++; if (kind === 'snow') snowN++; }
+    const p = typeof m.p === 'number' ? m.p : 0;
+    if (typeof m.p === 'number') n++;
+    if (p > 0) {
+      water += p;
+      snowWater += typeof m.s === 'number' ? Math.min(p, m.s / SNOW_CM_PER_MM) : (kind === 'snow' ? p : 0);
+      if (m.c === 56 || m.c === 57 || m.c === 66 || m.c === 67) freezing = true;
+    }
+  }
+  if (rain == null && snow == null) return null;
+  return {
+    share: water > 0 ? snowWater / water : snowN / wetN,
+    dep: dN ? dSum / dN : 0,
+    mm: n ? water / n : 0,
+    rain, snow, freezing
+  };
+}
+
+// 'rain' or 'snow' for an hour's inputs at the temperature t (null: rain).
+function precipHourKind(x, t) {
+  // Members that see liquid water freezing on the ground know the warm layer
+  // above it, which the temperature at 2 m does not show.
+  if (x.freezing && x.share < SNOW_SHARE_AT_0) return 'rain';
+  if (typeof t !== 'number') return x.share >= 0.5 ? 'snow' : 'rain';
+  return x.share >= SNOW_SHARE_AT_0 + SNOW_SHARE_PER_DEG * wetBulbC(t, x.dep) ? 'snow' : 'rain';
+}
+
+// The highest code of that kind among the members, or the same strength
+// translated from the other kind when no member has one.
+function precipKindCode(kind, rain, snow) {
+  if (kind === 'snow') return snow != null ? snow : (RAIN_TO_SNOW_CODE[rain] || 71);
+  return rain != null ? rain : (SNOW_TO_RAIN_CODE[snow] || 61);
+}
+
+// The inputs of an hour of Smart or of the average from the members' hours.
+function precipInputsOfHours(memberHours) {
+  return precipHourInputs(memberHours.map(m => ({
+    p: m.ty ? m.ty.p : (m.ty === undefined && typeof m.pmm === 'number' ? m.pmm : 0),
+    s: m.ty ? m.ty.s : 0,
+    c: typeof m.wc === 'number' ? m.wc : null,
+    d: typeof m.dep === 'number' ? m.dep : null
+  })));
+}
+
+// Writes the type into the hours (wc, c) and makes the day's icon and label
+// agree with it. Hours without inputs (single models, old cache) stay as they
+// are. Safe to call again after the temperatures have changed.
+function applyPrecipType(forecast) {
+  if (!Array.isArray(forecast)) return forecast;
+  for (const day of forecast) {
+    if (!day || !Array.isArray(day.hourly)) continue;
+    const water = { rain: 0, snow: 0 };
+    for (const h of day.hourly) {
+      if (!h || !h.pt) continue;
+      const kind = precipHourKind(h.pt, typeof h.tx === 'number' ? h.tx : h.t);
+      water[kind] += h.pt.mm;
+      if (precipCodeKind(h.wc) === 'storm') continue;
+      const own = kind === 'snow' ? h.pt.snow : h.pt.rain;
+      h.wc = (own == null && (h.pmm || 0) < 0.05) ? 3 : precipKindCode(kind, h.pt.rain, h.pt.snow);
+      h.c = codeToCondition(h.wc);
+    }
+    if (water.rain + water.snow <= 0) continue;
+    downgradeWetHourlyConditions(day.hourly);
+    const kind = water.snow > water.rain ? 'snow' : 'rain';
+    const was = day.condition === 'snow' ? 'snow' : (day.condition === 'rain' || day.condition === 'heavy-rain') ? 'rain' : null;
+    if (was && was !== kind) {
+      const code = kind === 'snow' ? 71 : 61;
+      day.condition = codeToCondition(code);
+      day.condLabel = codeToCondLabelRu(code);
+      day.condDescKey = codeToCondDescKey(code, day.wind);
+      day.condDesc = '';
+    }
+  }
+  return forecast;
+}
+
 // Сборка Smart-прогноза из распарсенных моделей.
 // Отличия от computeAverageForecast:
 //   1) per-variable веса: Tmax-веса для тёплых часов, Tmin-веса для холодных
@@ -16765,12 +16877,13 @@ function computeSmartForecast(forecasts, modelIds, ensemble = null) {
         : 0.5;
 
       // Температура: per-hour веса, дебиазнутые значения.
-      let tSum = 0, tW = 0;
+      let tSum = 0, tW = 0, txSum = 0;
       for (const p of hourPairs) {
         const tv = debiasedT[h][p.j];
         if (tv == null) continue;
         const w = p.it.wMin + (p.it.wMax - p.it.wMin) * ratio;
         tSum += tv * w; tW += w;
+        txSum += (tv + (typeof p.hour.tx === 'number' ? p.hour.tx - p.hour.t : 0)) * w;
       }
       const tVal = tW > 0 ? Math.round(tSum / tW) : 0;
 
@@ -16849,7 +16962,9 @@ function computeSmartForecast(forecasts, modelIds, ensemble = null) {
         tMax: tValsRaw.length ? Math.round(Math.max(...tValsRaw)) : null,
         wc: smartWc,
         cape: wMean('cape', byComp, 0),
-        li:   wMean('li', byComp, 1)
+        li:   wMean('li', byComp, 1),
+        tx: tW > 0 ? txSum / tW : null,
+        pt: precipInputsOfHours(hourPairs.map(p => p.hour))
       });
     }
     downgradeWetHourlyConditions(hourly);
@@ -16943,7 +17058,7 @@ function computeSmartForecast(forecasts, modelIds, ensemble = null) {
       hourly
     });
   }
-  return result;
+  return applyPrecipType(result);
 }
 
 // Состояние accuracy — обновляется в refreshForecast, читается в renderAccuracy.
@@ -17094,14 +17209,16 @@ function applyStationSkill(forecast) {
     let moved = false;
     for (const hr of day.hourly) {
       if (!hr || typeof hr.t !== 'number') continue;
-      let s = 0, w = 0, k = 0;
+      let s = 0, w = 0, k = 0, sx = 0;
       ids.forEach((id, j) => {
         const mh = members[j] && members[j].get(hr.h);
         const sk = st.skill[id];
         if (!mh || typeof mh.t !== 'number' || !sk || typeof sk.bias !== 'number' || !(sk.w > 0)) return;
         s += (mh.t - sk.bias) * sk.w; w += sk.w; k++;
+        sx += ((typeof mh.tx === 'number' ? mh.tx : mh.t) - sk.bias) * sk.w;
       });
       if (k < 4 || !(w > 0)) continue;
+      if (typeof hr.tx === 'number') hr.tx = (1 - st.factor) * hr.tx + st.factor * (sx / w);
       const next = Math.round((1 - st.factor) * hr.t + st.factor * (s / w));
       if (next === hr.t) continue;
       if (typeof hr.feels === 'number') hr.feels += next - hr.t;
@@ -17138,6 +17255,7 @@ function applyStationCorrection(forecast) {
       const was = hr.t;
       const s = st.delta * w;
       hr.t = Math.round(hr.t + s);
+      if (typeof hr.tx === 'number') hr.tx += s;
       if (typeof hr.feels === 'number') hr.feels = Math.round(hr.feels + s);
       if (hr.t !== was) moved = true;
     }
@@ -17382,6 +17500,7 @@ async function fetchOpenMeteo(lat, lon, models = null) {
       'surface_pressure',
       'weather_code',
       'dew_point_2m',
+      'snowfall',               // v1.75.0: for the type of precipitation
       'apparent_temperature',
       'cloud_cover',
       'cape',
@@ -17516,6 +17635,7 @@ function parseOpenMeteoToForecast(data, suffix = '') {
   const hPr  = hPick('surface_pressure');
   const hWc  = hPick('weather_code');
   const hDp  = hPick('dew_point_2m');
+  const hSn  = hPick('snowfall');
   const hAp  = hPick('apparent_temperature');
   const hCl  = hPick('cloud_cover');
   const hCape = hPick('cape');           // CAPE J/kg — энергия конвекции (для В6)
@@ -17542,7 +17662,17 @@ function parseOpenMeteoToForecast(data, suffix = '') {
       const idx = i * 24 + k;
       if (idx >= hourlyTime.length) break;
       const hourDate = new Date(hourlyTime[idx]);
+      // v1.75.0: unrounded values for the type of precipitation (applyPrecipType),
+      // only in hours with precipitation, so the cache stays small.
+      const wetHour = precipCodeKind(hWc ? hWc[idx] : null) != null || (hPmm && hPmm[idx] > 0);
+      const typeRaw = wetHour ? {
+        p: hPmm && hPmm[idx] != null ? hPmm[idx] : null,
+        s: hSn && hSn[idx] != null ? hSn[idx] : null
+      } : null;
       hourly.push({
+        tx: hT && hT[idx] != null ? hT[idx] : null,
+        dep: hT && hDp && hT[idx] != null && hDp[idx] != null ? Math.round((hT[idx] - hDp[idx]) * 10) / 10 : null,
+        ...(typeRaw ? { ty: typeRaw } : {}),
         h: hourDate.getHours(),
         t: hT && hT[idx] != null ? Math.round(hT[idx]) : 0,
         p: hPp && hPp[idx] != null ? Math.round(hPp[idx]) : 0,
@@ -17894,7 +18024,8 @@ function computeAverageForecast(forecasts, weights = null) {
       };
       const tVals = hours.map(o => o.t).filter(v => typeof v === 'number');
       const wcVals = hours.map(o => o.wc).filter(v => typeof v === 'number');
-      // wc для AVG — максимум среди моделей (грозовой/осадочный код побеждает над спокойным).
+      // wc для AVG: максимум среди моделей (грозовой/осадочный код побеждает над спокойным);
+      // дождь или снег потом решает applyPrecipType (v1.75.0).
       // c должен СООТВЕТСТВОВАТЬ wc, иначе hero (читает wc) и hourly (читает c) расходятся.
       const avgWc = wcVals.length > 0 ? Math.max(...wcVals) : null;
       hourly.push({
@@ -17917,7 +18048,9 @@ function computeAverageForecast(forecasts, weights = null) {
         tMax: tVals.length > 0 ? Math.max(...tVals) : null,
         wc: avgWc,
         cape: wMR('cape', 0),
-        li:   wMR('li', 1)
+        li:   wMR('li', 1),
+        tx: wMR('tx', 2),
+        pt: precipInputsOfHours(hours)
       });
     }
     // v1.42.1: согласование иконки часа с реальным pmm. Главный кейс — AVG,
@@ -17997,7 +18130,7 @@ function computeAverageForecast(forecasts, weights = null) {
       hourly
     });
   }
-  return result;
+  return applyPrecipType(result);
 }
 
 // === Error banner (показ/скрытие/локализация) ===

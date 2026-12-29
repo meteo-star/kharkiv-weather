@@ -2299,7 +2299,8 @@ async function fetchWeather(lat, lon, sub = null, env = null) {
   } catch (e) {
     console.error('station correction:', e);
   }
-  return fc;
+  // Once more, now with the corrected temperatures.
+  return applyPrecipType(fc);
 }
 
 async function fetchWeatherBase(lat, lon, sub = null, env = null) {
@@ -2316,7 +2317,8 @@ async function fetchWeatherBase(lat, lon, sub = null, env = null) {
   const params = new URLSearchParams({
     latitude: String(lat),
     longitude: String(lon),
-    hourly: 'temperature_2m,apparent_temperature,precipitation,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,cape,lifted_index',
+    // v1.75.0: + dew_point_2m and snowfall, for the type of precipitation.
+    hourly: 'temperature_2m,apparent_temperature,precipitation,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,cape,lifted_index,dew_point_2m,snowfall',
     // v1.40.0: 15-минутный nowcast осадков на 2 часа вперёд (8 кадров).
     // Используется в evaluateRule для precip_soon/rain_soon с короткими окнами
     // (windowHours ≤ 2) — даёт минутную точность вместо часовой.
@@ -2378,7 +2380,11 @@ async function fetchWeatherBase(lat, lon, sub = null, env = null) {
       }
       Object.defineProperty(out, 'memberTemps', { value: memberTemps, enumerable: false });
     }
-    return out;
+    // v1.75.0: rain or snow, decided by all members and the temperature.
+    Object.defineProperty(out, 'precipType', {
+      value: precipTypeInputs(data.hourly || {}, data.daily || {}, WEATHER_MODELS), enumerable: false
+    });
+    return applyPrecipType(out);
   } catch (e) {
     console.error('fetchWeather err:', e);
     return null;
@@ -2428,6 +2434,7 @@ function averageHourlyMultiModel(hourly, models, smartCfg = null) {
     { base: 'apparent_temperature', aggregate: 'mean', smart: 'temp' },
     { base: 'precipitation', aggregate: 'mean', smart: 'precMedian' },
     { base: 'precipitation_probability', aggregate: 'mean', smart: 'precMean' },
+    // Only a start: rain or snow is decided by applyPrecipType (v1.75.0).
     { base: 'weather_code', aggregate: 'max' },
     { base: 'wind_speed_10m', aggregate: 'mean' },
     // v1.73.1: gusts are the mean over the models, as on the site. The max let
@@ -2561,6 +2568,153 @@ function averageMinutely15MultiModel(m15, models) {
     result[base] = arr;
   }
   return result;
+}
+
+// ============================================================
+// TYPE OF PRECIPITATION: RAIN OR SNOW (v1.75.0)
+// ============================================================
+// Until v1.74.2 the type came with weather_code, the max over the members.
+// Every snow code (71-77, 85-86) is above every rain code (51-67), so a single
+// member with a trace of snow made rain at +2 into snow (Budy, 29.12.2026: five
+// of eight members and the station had rain, AIFS with 0.01 cm gave code 85).
+//
+// Now an hour is snow when the members' share of snow in their precipitation
+// is at least 0.1 + 0.5 * Tw, Tw the wet-bulb temperature in C from the
+// CORRECTED Smart temperature and the members' mean dew point depression: at
+// Tw = 0 a tenth of the water is enough, at Tw = 1 it takes 60 %, from +1.8 on
+// it is always rain. Backtest over 13 stations, 01.10-28.12.2026
+// (scripts/backtest-precip-type.mjs), hours at -2..+4: the right type in 88 %
+// instead of 70 % (a day ahead 88 % instead of 78 %); rain at +2 and warmer
+// shown as snow in 2 of 2835 reports instead of 197.
+// Thunderstorm codes are not touched. app.js has the same functions
+// (applyPrecipType there): keep the formulas identical.
+const SNOW_SHARE_AT_0 = 0.1;
+const SNOW_SHARE_PER_DEG = 0.5;
+const SNOW_CM_PER_MM = 0.7; // Open-Meteo: 0.7 cm of snowfall = 1 mm of water
+const SNOW_TO_RAIN_CODE = { 71: 61, 73: 63, 75: 65, 77: 51, 85: 61, 86: 63 };
+const RAIN_TO_SNOW_CODE = { 63: 73, 65: 75, 81: 73, 82: 75 }; // every other rain code: 71
+
+function precipCodeKind(code) {
+  if (code == null) return null;
+  if (code >= 95 && code <= 99) return 'storm';
+  if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) return 'snow';
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return 'rain';
+  return null;
+}
+
+// Wet-bulb temperature in C from t and the dew point depression (Stull 2011).
+function wetBulbC(t, depression) {
+  const es = (x) => Math.exp(17.625 * x / (243.04 + x));
+  const rh = Math.min(100, Math.max(5, 100 * es(t - Math.max(0, depression)) / es(t)));
+  return t * Math.atan(0.151977 * Math.sqrt(rh + 8.313659)) + Math.atan(t + rh) - Math.atan(rh - 1.676331)
+    + 0.00391838 * Math.pow(rh, 1.5) * Math.atan(0.023101 * rh) - 4.686035;
+}
+
+// members: [{ p: mm, s: snowfall cm, c: weather_code, d: t - dew point }].
+// null when no member has a rain or snow code.
+function precipHourInputs(members) {
+  let water = 0, snowWater = 0, dSum = 0, dN = 0, wetN = 0, snowN = 0, n = 0;
+  let rain = null, snow = null, freezing = false;
+  for (const m of members) {
+    if (typeof m.d === 'number') { dSum += m.d; dN++; }
+    const kind = precipCodeKind(m.c);
+    if (kind === 'rain') rain = Math.max(rain == null ? 0 : rain, m.c);
+    if (kind === 'snow') snow = Math.max(snow == null ? 0 : snow, m.c);
+    if (kind) { wetN++; if (kind === 'snow') snowN++; }
+    const p = typeof m.p === 'number' ? m.p : 0;
+    if (typeof m.p === 'number') n++;
+    if (p > 0) {
+      water += p;
+      snowWater += typeof m.s === 'number' ? Math.min(p, m.s / SNOW_CM_PER_MM) : (kind === 'snow' ? p : 0);
+      if (m.c === 56 || m.c === 57 || m.c === 66 || m.c === 67) freezing = true;
+    }
+  }
+  if (rain == null && snow == null) return null;
+  return {
+    share: water > 0 ? snowWater / water : snowN / wetN,
+    dep: dN ? dSum / dN : 0,
+    mm: n ? water / n : 0,
+    rain, snow, freezing
+  };
+}
+
+// 'rain' or 'snow' for an hour's inputs at the temperature t (null: rain).
+function precipHourKind(x, t) {
+  // Members that see liquid water freezing on the ground know the warm layer
+  // above it, which the temperature at 2 m does not show.
+  if (x.freezing && x.share < SNOW_SHARE_AT_0) return 'rain';
+  if (typeof t !== 'number') return x.share >= 0.5 ? 'snow' : 'rain';
+  return x.share >= SNOW_SHARE_AT_0 + SNOW_SHARE_PER_DEG * wetBulbC(t, x.dep) ? 'snow' : 'rain';
+}
+
+// The highest code of that kind among the members, or the same strength
+// translated from the other kind when no member has one.
+function precipKindCode(kind, rain, snow) {
+  if (kind === 'snow') return snow != null ? snow : (RAIN_TO_SNOW_CODE[rain] || 71);
+  return rain != null ? rain : (SNOW_TO_RAIN_CODE[snow] || 61);
+}
+
+function precipTypeInputs(hourly, daily, models) {
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v)) ? v : null;
+  const at = (src, base, m, i) => num(src[`${base}_${m}`]?.[i]);
+  const hours = (hourly.time || []).map((_, i) => precipHourInputs(models.map(m => {
+    const t = at(hourly, 'temperature_2m', m, i), td = at(hourly, 'dew_point_2m', m, i);
+    return {
+      p: at(hourly, 'precipitation', m, i), s: at(hourly, 'snowfall', m, i), c: at(hourly, 'weather_code', m, i),
+      d: (t != null && td != null) ? t - td : null
+    };
+  })));
+  const days = (daily.time || []).map((_, k) => precipHourInputs(models.map(m => ({ c: at(daily, 'weather_code', m, k) }))));
+  return { hours, days };
+}
+
+// Writes the type into hourly.weather_code and daily.weather_code. A day is
+// snow when more of its water falls as snow. Safe to call again after the
+// temperatures have changed.
+function applyPrecipType(fc) {
+  const x = fc && fc.precipType, h = fc && fc.hourly;
+  if (!x || !h || !Array.isArray(h.time) || !Array.isArray(h.weather_code)) return fc;
+  const water = new Map(); // date -> { rain, snow } in mm
+  for (let i = 0; i < h.time.length; i++) {
+    const hour = x.hours[i];
+    if (!hour) continue;
+    const kind = precipHourKind(hour, h.temperature_2m?.[i]);
+    const date = String(h.time[i]).slice(0, 10);
+    if (!water.has(date)) water.set(date, { rain: 0, snow: 0 });
+    water.get(date)[kind] += hour.mm;
+    if (precipCodeKind(h.weather_code[i]) === 'storm') continue;
+    // A trace that only the other kind has a code for is no precipitation.
+    const own = kind === 'snow' ? hour.snow : hour.rain;
+    h.weather_code[i] = (own == null && (h.precipitation?.[i] || 0) < 0.05) ? 3 : precipKindCode(kind, hour.rain, hour.snow);
+  }
+  const d = fc.daily;
+  if (d && Array.isArray(d.time) && Array.isArray(d.weather_code)) {
+    for (let k = 0; k < d.time.length; k++) {
+      const day = x.days[k], w = water.get(String(d.time[k]).slice(0, 10));
+      if (!day || !w || w.rain + w.snow <= 0 || precipCodeKind(d.weather_code[k]) === 'storm') continue;
+      d.weather_code[k] = precipKindCode(w.snow > w.rain ? 'snow' : 'rain', day.rain, day.snow);
+    }
+  }
+  return fc;
+}
+
+// One code for several hours, items [{ code, mm }]: a thunderstorm first, then
+// the kind with more water and its highest code, else the highest code.
+function precipDominantCode(items) {
+  const codes = items.map(x => x.code).filter(c => c != null);
+  if (!codes.length) return null;
+  const top = Math.max(...codes);
+  if (precipCodeKind(top) === 'storm') return top;
+  const sum = { rain: 0, snow: 0 }, best = { rain: null, snow: null };
+  for (const { code, mm } of items) {
+    const kind = precipCodeKind(code);
+    if (kind !== 'rain' && kind !== 'snow') continue;
+    sum[kind] += mm || 0;
+    best[kind] = Math.max(best[kind] == null ? 0 : best[kind], code);
+  }
+  if (best.rain == null && best.snow == null) return top;
+  if (best.rain == null || best.snow == null) return best.rain == null ? best.snow : best.rain;
+  return sum.snow > sum.rain ? best.snow : best.rain;
 }
 
 // v1.40.0: minutely_15-based precip check. Возвращает первый кадр в окне
@@ -2896,7 +3050,7 @@ function evaluateRule(rule, fc, sub) {
 // TZ-fix v1.42.4 учтён там же.
 
 // v1.73.1: the header's code agrees with the precipitation block below it.
-// weather_code is the max over the models, so on 18.12.2026 one model's trace
+// weather_code was the max over the models, so on 18.12.2026 one model's trace
 // of snow (JMA, 0.03 mm) put "Snow" above "No snow expected", and the station
 // saw no snow. A snow code counts only with the millimetres the block needs
 // for a snow window (0.05); otherwise the hour is cloudy. Rain codes keep the
@@ -3952,7 +4106,7 @@ async function weatherNow(env, ctx, lat, lon) {
 // cached per point, so many phones at one place cost one upstream request.
 // Display rules follow the site: "today" counts only the hours from now on,
 // a day's probability is the max of its hourly probabilities, and a wet
-// weather_code (the max over the models) with no millimetres shows as cloudy.
+// weather_code (one model is enough for it) with no millimetres shows as cloudy.
 
 const WEATHER_WIDGET_HOURS = 24;
 const WEATHER_WIDGET_DAYS = 5;
@@ -4008,7 +4162,8 @@ async function weatherWidgetCompute(env, ctx, lat, lon, source = 'smart') {
   const dTimes = Array.isArray(d.time) ? d.time : [];
   for (let k = 0; k < dTimes.length && days.length < WEATHER_WIDGET_DAYS; k++) {
     const date = dTimes[k];
-    let pMax = null, allMm = 0, restMm = 0, restCode = null;
+    let pMax = null, allMm = 0, restMm = 0;
+    const rest = [];
     for (let i = 0; i < h.time.length; i++) {
       if (!String(h.time[i]).startsWith(date)) continue;
       const mm = num(h.precipitation, i) || 0;
@@ -4017,8 +4172,7 @@ async function weatherWidgetCompute(env, ctx, lat, lon, source = 'smart') {
       restMm += mm;
       const p = num(h.precipitation_probability, i);
       if (p != null && (pMax == null || p > pMax)) pMax = p;
-      const c = hourCode(i);
-      if (c != null && (restCode == null || c > restCode)) restCode = c;
+      rest.push({ code: hourCode(i), mm });
     }
     const sum = num(d.precipitation_sum, k);
     let mm;
@@ -4027,7 +4181,7 @@ async function weatherWidgetCompute(env, ctx, lat, lon, source = 'smart') {
       // The sum of hourly medians understates the daily median sum (see the
       // site, v1.61.0): spread the daily sum over the day's hourly profile.
       mm = (sum != null && allMm > 0 && sum > allMm) ? sum * (restMm / allMm) : restMm;
-      code = restCode;
+      code = precipDominantCode(rest);
     } else {
       mm = (sum != null) ? sum : allMm;
       const c = num(d.weather_code, k);
